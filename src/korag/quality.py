@@ -1,0 +1,126 @@
+"""읽어 낸 결과가 믿을 만한지 쪽 단위로 검수한다.
+
+모델을 쓰지 않는 빠른 규칙 검사다. 여기서 걸린 쪽만 다음 엔진이 다시 읽는다.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+from .markdown import table_rows
+from .schema import Block, Issue, ParsedDoc, QualityReport
+
+_CID = re.compile(r"\(cid:\d+\)")
+_MARKUP = re.compile(r"[|#*\-_`>\[\]()!:]")
+
+
+def _plain(text: str) -> str:
+    """비교용: 마크다운 기호와 공백을 걷어 낸 글자만."""
+    return re.sub(r"\s+", "", _MARKUP.sub("", text))
+
+
+def _is_hangul(ch: str) -> bool:
+    return "가" <= ch <= "힣"
+
+
+def _is_jamo(ch: str) -> bool:
+    return "ㄱ" <= ch <= "ㆎ" or "ᄀ" <= ch <= "ᇿ"
+
+
+def _is_private(ch: str) -> bool:
+    return "" <= ch <= ""
+
+
+def coverage(extracted: str, reference: str) -> float:
+    """기준 글자 중 몇 %가 결과에 들어 있는가 (순서 무시, 글자 개수 기준)."""
+    ref = Counter(_plain(reference))
+    total = sum(ref.values())
+    if total == 0:
+        return 1.0
+    got = Counter(_plain(extracted))
+    return sum(min(n, got[ch]) for ch, n in ref.items()) / total
+
+
+def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
+    """글자 깨짐·자모 분리·표 어긋남을 본다."""
+    issues: list[Issue] = []
+    text = "\n".join(b.text for b in blocks)
+    chars = [c for c in text if not c.isspace()]
+    n = len(chars)
+    if n == 0:
+        return issues
+
+    broken = sum(1 for c in chars if c == "�" or _is_private(c)) + 6 * len(_CID.findall(text))
+    if broken / n > 0.02:
+        issues.append(Issue("broken_chars", f"깨진 글자 {broken / n:.0%}", page))
+
+    jamo = sum(1 for c in chars if _is_jamo(c))
+    hangul = sum(1 for c in chars if _is_hangul(c))
+    if jamo > 10 and jamo / (jamo + hangul) > 0.3:
+        issues.append(Issue("jamo_split", "한글 자모가 풀려서 나옴(ㅎㅏㄴㄱㅡㄹ)", page))
+
+    latin1 = sum(1 for c in chars if "À" <= c <= "ÿ")
+    if latin1 > 10 and latin1 / n > 0.15:
+        issues.append(Issue("mojibake", "인코딩이 깨진 것으로 보임", page))
+
+    for b in blocks:
+        if b.kind != "table":
+            continue
+        rows = table_rows(b.text)
+        if not rows:
+            continue
+        widths = {len(r) for r in rows}
+        if len(widths) > 1:
+            issues.append(Issue("table_ragged", f"표의 칸 수가 행마다 다름 {sorted(widths)}", page))
+        cells = [c for r in rows for c in r]
+        if len(rows) >= 2 and cells and sum(1 for c in cells if not c) / len(cells) > 0.6:
+            issues.append(Issue("table_sparse", "표의 빈 칸이 60%를 넘음", page, severe=False))
+    return issues
+
+
+def inspect(
+    doc: ParsedDoc,
+    *,
+    raw_text: dict[int, str] | None = None,
+    image_pages: set[int] | None = None,
+    pages: set[int] | None = None,
+    min_coverage: float = 0.7,
+) -> QualityReport:
+    """문서 전체(또는 `pages`만) 검수.
+
+    raw_text: PDF 텍스트 레이어처럼 "원래 들어 있어야 할 글자". 있으면 누락을 잡아낸다.
+    image_pages: 그림이 있는 쪽. 글자는 없고 그림만 있으면 스캔본으로 본다.
+    """
+    issues: list[Issue] = []
+    if raw_text is not None:
+        targets: list[int | None] = sorted(set(raw_text) | set(doc.pages))
+    else:
+        targets = list(doc.pages) or [None]
+        if doc.page_blocks(None) and None not in targets:
+            targets.append(None)
+    if pages is not None:
+        targets = [p for p in targets if p in pages]
+
+    for page in targets:
+        blocks = doc.page_blocks(page)
+        extracted = "\n".join(b.text for b in blocks)
+        got = len(_plain(extracted))
+        ref = raw_text.get(page, "") if (raw_text and page is not None) else ""
+        ref_n = len(_plain(ref))
+
+        if ref_n >= 30:
+            cov = coverage(extracted, ref)
+            if cov < min_coverage:
+                issues.append(Issue("low_coverage", f"원문 글자의 {cov:.0%}만 읽힘", page))
+        elif got < 20 and page is not None and image_pages and page in image_pages:
+            issues.append(Issue("scan_page", "글자 없이 그림만 있는 쪽(스캔본 추정)", page))
+        elif got == 0 and raw_text is None:
+            issues.append(Issue("empty", "읽힌 내용이 없음", page))
+        issues.extend(check_blocks(blocks, page))
+
+    total = max(1, len(targets))
+    bad = len({i.page for i in issues if i.severe})
+    warn = sum(1 for i in issues if not i.severe)
+    score = max(0.0, 1.0 - bad / total - 0.05 * warn)
+    return QualityReport(score=round(score, 3), issues=issues)

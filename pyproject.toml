@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "korag"
+version = "0.1.0"
+description = "한국 문서(HWP·HWPX·PDF·PPTX·DOCX)를 RAG에 바로 쓸 수 있게 읽고, 검수하고, 잘라 주는 LangGraph 기반 파이프라인"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = ["langgraph>=1.0", "langchain-core>=1.0"]
+keywords = ["rag", "korean", "hwp", "hwpx", "pdf", "langgraph", "document-parsing"]
+
+[project.optional-dependencies]
+pdf = ["opendataloader-pdf>=2.0", "pypdfium2>=4.30", "pillow"]
+hwp = ["syhwp>=0.0.8"]
+office = ["python-docx>=1.1", "python-pptx>=1.0"]
+ko = ["kiwipiepy>=0.18"]
+# PyMuPDF는 AGPL 라이선스입니다. 필요할 때만 따로 설치하세요.
+pymupdf = ["pymupdf4llm>=0.0.17"]
+all = ["korag[pdf,hwp,office,ko]"]
+dev = ["korag[all]", "pytest"]
+
+[project.scripts]
+korag = "korag.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/korag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

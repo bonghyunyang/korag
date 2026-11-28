@@ -1,0 +1,155 @@
+"""PDF 엔진: OpenDataLoader PDF(기본), PyMuPDF4LLM(선택), 비전 모델(마지막 수단)."""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import io
+import re
+import tempfile
+from pathlib import Path
+from typing import Any, Callable
+
+from .. import pdfutil
+from ..markdown import markdown_to_blocks
+from ..schema import Block, ParsedDoc
+
+_PAGE_MARK = re.compile(r"<!-- korag-page (\d+) -->")
+
+
+class OpenDataLoaderParser:
+    """한컴 OpenDataLoader PDF (Apache-2.0, 자바 11 이상 필요).
+
+    `convert_options`는 `opendataloader_pdf.convert`에 그대로 넘어간다.
+    예: `OpenDataLoaderParser(hybrid="docling-fast")`
+    """
+
+    name = "opendataloader"
+    suffixes = (".pdf",)
+
+    def __init__(self, **convert_options: Any) -> None:
+        self.convert_options = convert_options
+
+    def available(self) -> bool:
+        import shutil
+
+        try:
+            import opendataloader_pdf  # noqa: F401
+        except Exception:
+            return False
+        return shutil.which("java") is not None
+
+    def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
+        import opendataloader_pdf
+
+        with tempfile.TemporaryDirectory() as out:
+            opendataloader_pdf.convert(
+                path,
+                output_dir=out,
+                format="markdown",
+                quiet=True,
+                markdown_page_separator="\n<!-- korag-page %page-number% -->\n",
+                **self.convert_options,
+            )
+            md_files = list(Path(out).rglob("*.md"))
+            md = md_files[0].read_text(encoding="utf-8") if md_files else ""
+        blocks: list[Block] = []
+        parts = _PAGE_MARK.split(md)
+        # parts = [머리말, '1', 1쪽 내용, '2', 2쪽 내용, ...]
+        if len(parts) == 1:
+            blocks = markdown_to_blocks(md, page=1)
+        for n, body in zip(parts[1::2], parts[2::2]):
+            page = int(n)
+            if pages is None or page in pages:
+                blocks.extend(markdown_to_blocks(body, page=page))
+        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+
+
+class PyMuPDFParser:
+    """PyMuPDF4LLM. 빠르고 표도 잘 읽지만 AGPL 라이선스라 선택 설치다."""
+
+    name = "pymupdf"
+    suffixes = (".pdf",)
+
+    def available(self) -> bool:
+        try:
+            import pymupdf4llm  # noqa: F401
+
+            return True
+        except Exception:
+            return False
+
+    def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
+        import pymupdf4llm
+
+        kwargs: dict[str, Any] = {"page_chunks": True, "show_progress": False}
+        if pages:
+            kwargs["pages"] = sorted(p - 1 for p in pages)
+        import pymupdf
+
+        pymupdf.set_messages(pylogging=True)  # 안내 문구를 화면 대신 logging으로 보낸다
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = pymupdf4llm.to_markdown(path, **kwargs)
+        blocks: list[Block] = []
+        order = sorted(pages) if pages else None
+        for i, item in enumerate(result):
+            meta = item.get("metadata", {})
+            page = meta.get("page") or meta.get("page_number") or (order[i] if order else i + 1)
+            blocks.extend(markdown_to_blocks(item.get("text", ""), page=int(page)))
+        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+
+
+VISION_PROMPT = (
+    "이 문서 한 쪽을 마크다운으로 그대로 옮겨 주세요.\n"
+    "- 제목은 #, 표는 마크다운 표로 적습니다. 합쳐진 칸은 값을 칸마다 반복해서 채웁니다.\n"
+    "- 그림·차트·도장은 [그림: 무엇을 보여 주는지 한두 문장, 숫자가 있으면 숫자 포함] 으로 적습니다.\n"
+    "- 읽는 순서를 지키고, 보이지 않는 내용은 지어내지 않습니다.\n"
+    "- 설명이나 머리말 없이 마크다운만 출력합니다."
+)
+
+
+class VisionParser:
+    """쪽을 그림으로 떠서 비전 모델에게 읽힌다. 스캔본·복잡한 표의 마지막 수단.
+
+    `model`은 LangChain 채팅 모델(그림 입력 지원)이거나
+    `(png_bytes, prompt) -> markdown` 꼴의 함수면 된다.
+    """
+
+    name = "vision"
+    suffixes = (".pdf",)
+
+    def __init__(self, model: Any, prompt: str = VISION_PROMPT, scale: float = 2.0) -> None:
+        self.model = model
+        self.prompt = prompt
+        self.scale = scale
+
+    def available(self) -> bool:
+        return self.model is not None and pdfutil.available()
+
+    def _read(self, png: bytes) -> str:
+        if hasattr(self.model, "invoke"):
+            from langchain_core.messages import HumanMessage
+
+            url = "data:image/png;base64," + base64.b64encode(png).decode()
+            msg = HumanMessage(
+                content=[
+                    {"type": "text", "text": self.prompt},
+                    {"type": "image_url", "image_url": {"url": url}},
+                ]
+            )
+            out = self.model.invoke([msg])
+            content = getattr(out, "content", out)
+            if isinstance(content, list):  # 블록 목록으로 답하는 모델
+                content = "".join(c.get("text", "") if isinstance(c, dict) else str(c) for c in content)
+            return str(content)
+        fn: Callable[[bytes, str], str] = self.model
+        return fn(png, self.prompt)
+
+    def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
+        targets = sorted(pages) if pages else range(1, pdfutil.page_count(path) + 1)
+        blocks: list[Block] = []
+        for page in targets:
+            md = self._read(pdfutil.render_png(path, page, self.scale))
+            md = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", md.strip())
+            blocks.extend(markdown_to_blocks(md, page=page))
+        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
