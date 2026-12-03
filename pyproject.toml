@@ -8,9 +8,17 @@ version = "0.1.0"
 description = "한국 문서(HWP·HWPX·PDF·PPTX·DOCX)를 RAG에 바로 쓸 수 있게 읽고, 검수하고, 잘라 주는 LangGraph 기반 파이프라인"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = ["langgraph>=1.0", "langchain-core>=1.0"]
 keywords = ["rag", "korean", "hwp", "hwpx", "pdf", "langgraph", "document-parsing"]
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Natural Language :: Korean",
+]
 
 [project.optional-dependencies]
 pdf = ["opendataloader-pdf>=2.0", "pypdfium2>=4.30", "pillow"]

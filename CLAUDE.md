@@ -6,12 +6,17 @@
 ## 준비와 실행
 
 ```bash
-pip install -e ".[dev]" pymupdf4llm   # pymupdf4llm은 AGPL이라 따로 설치 (테스트에 필요)
-korag doctor                          # 엔진 설치 상태 확인
-pytest -q                             # 18개 통과해야 함
+uv python install 3.11 3.12 3.13
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -e ".[dev]" pymupdf4llm   # pymupdf4llm은 AGPL이라 따로 설치 (테스트에 필요)
+uv venv .venv-py311 --python 3.11 && uv pip install --python .venv-py311/bin/python -e ".[dev]" pymupdf4llm
+uv venv .venv-py313 --python 3.13 && uv pip install --python .venv-py313/bin/python -e ".[dev]" pymupdf4llm
+.venv/bin/korag doctor               # 엔진 설치 상태 확인
+.venv/bin/pytest -q                  # 18개 통과해야 함 (.venv-py311, .venv-py313도 같이)
 ```
 
-- 파이썬 3.10 이상. PDF 기본 엔진은 자바 11 이상 필요
+- 파이썬 3.11 이상(3.11~3.13에서 시험). 개발 환경은 uv로만 만든다. 시스템 기본 파이썬이 3.14 이후면 kiwipiepy 휠이 없을 수 있으니 쓰지 않는다
+- PDF 기본 엔진은 자바 11 이상 필요
 - 테스트용 문서는 `tests/conftest.py`가 그 자리에서 만든다. 저장소에 문서 파일을 넣지 않는다
 
 ## 구조
