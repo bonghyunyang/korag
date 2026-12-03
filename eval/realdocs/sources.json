@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "fetched_at": "2026-12-03",
+  "documents": [
+    {
+      "id": "press-01",
+      "category": "보도자료",
+      "title": "'27년 중기부 예산 18.3조원 규모로 국회 통과",
+      "publisher": "중소벤처기업부",
+      "page_url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156792236",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "hwpx",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602617&tblKey=GMN",
+          "filename": "press-01.hwpx",
+          "sha256": "3b503db8410571f0d11701e29091499baa4e73c8d7b2022dfffadb5b90bc97c9",
+          "bytes": 162194
+        },
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602618&tblKey=GMN",
+          "filename": "press-01.pdf",
+          "sha256": "4ae9e6c9110faebfcf071a408da6fb3b2c1d7d929bca7d16b441c0db0f598b72",
+          "bytes": 380831
+        }
+      ]
+    },
+    {
+      "id": "press-02",
+      "category": "보도자료",
+      "title": "내년 노인일자리 130만 개로 올해보다 14.8만 개 늘어나",
+      "publisher": "보건복지부",
+      "page_url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156792212",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "hwpx",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602482&tblKey=GMN",
+          "filename": "press-02.hwpx",
+          "sha256": "2c45a0570c7ea1dab615a9f202a2dceef75f2c4978c99148007651f29afcdd15",
+          "bytes": 136783
+        },
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602483&tblKey=GMN",
+          "filename": "press-02.pdf",
+          "sha256": "d57def8b175e56a5be703bf029865296bc863228a7132465a59d17274850da62",
+          "bytes": 343351
+        }
+      ]
+    },
+    {
+      "id": "press-03",
+      "category": "보도자료",
+      "title": "인공지능·로봇 고령자 돌봄 기술 특허출원 한국 1위",
+      "publisher": "지식재산처",
+      "page_url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156792195",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "hwpx",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602462&tblKey=GMN",
+          "filename": "press-03.hwpx",
+          "sha256": "1060d864a35f380a5ddf4a80aab441b21a1e0d0dc9820a5befd4c81c6c97d09f",
+          "bytes": 942515
+        },
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?fileId=198602463&tblKey=GMN",
+          "filename": "press-03.pdf",
+          "sha256": "525f7773d2ab930b794107d67c95fe8889bb30dbd25e3e9f515f46194f981a4b",
+          "bytes": 343517
+        }
+      ]
+    },
+    {
+      "id": "law-01",
+      "category": "법령",
+      "title": "근로기준법 (법률 제20520호, 2025.10.23. 시행)",
+      "publisher": "법제처 국가법령정보센터",
+      "page_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=265959",
+      "license": "법령 본문(저작권법 제7조 보호대상 아님)",
+      "manual_steps": [
+        "페이지 오른쪽 위 '저장' 버튼 → 형식을 고르고 '저장'을 누른다 (curl/스크립트로는 오류 페이지가 온다)",
+        "이 정답표는 아래 시행일 판에 맞춰져 있다. 시행일이 다르면 sha가 달라지고 문구도 달라질 수 있다",
+        "형식: 한글(HWP). 받으면 바이너리 HWP가 아니라 HWPML(XML) 파일이다"
+      ],
+      "files": [
+        {
+          "format": "hwp",
+          "url": "https://www.law.go.kr/LSW/lsNewHwpSave.do",
+          "filename": "law-01.hwp",
+          "sha256": "b53661de038bec3f55cfd095cf22b8e89c6bfe005763bd901dbc4f9e58b8f2a4",
+          "bytes": 305186,
+          "manual": true
+        }
+      ]
+    },
+    {
+      "id": "law-02",
+      "category": "법령",
+      "title": "개인정보 보호법 (법률 제21445호, 2026.9.11. 시행)",
+      "publisher": "법제처 국가법령정보센터",
+      "page_url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=283839",
+      "license": "법령 본문(저작권법 제7조 보호대상 아님)",
+      "manual_steps": [
+        "페이지 오른쪽 위 '저장' 버튼 → 형식을 고르고 '저장'을 누른다 (curl/스크립트로는 오류 페이지가 온다)",
+        "이 정답표는 아래 시행일 판에 맞춰져 있다. 시행일이 다르면 sha가 달라지고 문구도 달라질 수 있다",
+        "형식: 한글(HWPX)"
+      ],
+      "files": [
+        {
+          "format": "hwpx",
+          "url": "https://www.law.go.kr/LSW/lsHwpxSave.do",
+          "filename": "law-02.hwpx",
+          "sha256": "14f810a4ffd0e514fb459736df557a147ce500e932f8ceef44bb2821e85305be",
+          "bytes": 466584,
+          "manual": true
+        }
+      ]
+    },
+    {
+      "id": "rfp-01",
+      "category": "제안요청서",
+      "title": "지방정부 정보보안 업무 지원체계 혁신방안 수립 제안요청서",
+      "publisher": "한국지능정보사회진흥원(NIA)",
+      "page_url": "https://www.nia.or.kr/site/nia_kor/ex/bbs/View.do?cbIdx=78336&bcIdx=30184",
+      "license": "표시 없음 (공공누리 유형 표시가 없는 입찰 공고 첨부)",
+      "files": [
+        {
+          "format": "hwp",
+          "url": "https://www.nia.or.kr/common/board/Download.do?bcIdx=30184&cbIdx=78336&fileNo=2",
+          "filename": "rfp-01.hwp",
+          "sha256": "a9bd9f55a2fb1ac1961eafd4bcb16bd04c695b073e43cf0655ad9f25e5572fe8",
+          "bytes": 605184
+        }
+      ]
+    },
+    {
+      "id": "rfp-02",
+      "category": "제안요청서",
+      "title": "대규모 정보화사업 실태분석 및 개선방안 제안요청서(재공고)",
+      "publisher": "한국지능정보사회진흥원(NIA)",
+      "page_url": "https://www.nia.or.kr/site/nia_kor/ex/bbs/View.do?cbIdx=78336&bcIdx=30166",
+      "license": "표시 없음 (공공누리 유형 표시가 없는 입찰 공고 첨부)",
+      "files": [
+        {
+          "format": "hwp",
+          "url": "https://www.nia.or.kr/common/board/Download.do?bcIdx=30166&cbIdx=78336&fileNo=1",
+          "filename": "rfp-02.hwp",
+          "sha256": "79d4cef7be60dbd2f03a2123241c328ba86ec932b219c40320a42e41bcc3dc3e",
+          "bytes": 601088
+        }
+      ]
+    },
+    {
+      "id": "report-01",
+      "category": "보고서",
+      "title": "2026년 3/4분기 지역경제동향",
+      "publisher": "국가데이터처",
+      "page_url": "https://www.korea.kr/archive/expDocView.do?docId=41961",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?tblKey=EDN&fileId=198595532",
+          "filename": "report-01.pdf",
+          "sha256": "909fcffa353c0711f4694faa632509453e4c21224e28fdcfcf2e7cd7554a6698",
+          "bytes": 2935411
+        }
+      ]
+    },
+    {
+      "id": "report-02",
+      "category": "보고서",
+      "title": "2026년 고추, 참깨, 고랭지감자 생산량조사 결과",
+      "publisher": "국가데이터처",
+      "page_url": "https://www.korea.kr/archive/expDocView.do?docId=41963",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?tblKey=EDN&fileId=198595538",
+          "filename": "report-02.pdf",
+          "sha256": "cdd5c5c41fdd6c35c157b6e0a347ba55f173a73f2927b538eebb6ef3cb8017a9",
+          "bytes": 2401960
+        }
+      ]
+    },
+    {
+      "id": "report-03",
+      "category": "보고서",
+      "title": "2026년 2/4분기(5월 기준) 임금근로 일자리동향",
+      "publisher": "국가데이터처",
+      "page_url": "https://www.korea.kr/archive/expDocView.do?docId=41964",
+      "license": "공공누리 제1유형",
+      "files": [
+        {
+          "format": "pdf",
+          "url": "https://www.korea.kr/common/download.do?tblKey=EDN&fileId=198595548",
+          "filename": "report-03.pdf",
+          "sha256": "4f4c8e5101de8381b5d88fa13b1ad6714c7898e230783f4165e40e62d7a72555",
+          "bytes": 5165559
+        }
+      ]
+    }
+  ]
+}

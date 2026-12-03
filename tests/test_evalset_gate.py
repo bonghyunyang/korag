@@ -247,3 +247,31 @@ def test_fetch_realdocs_sha(tmp_path):
     missing.write_text(json.dumps({"documents": [{"page_url": "https://example.invalid", "files": [
         {"url": (tmp_path / "nope.pdf").as_uri(), "filename": "nope.pdf", "sha256": None}]}]}), encoding="utf-8")
     assert fetch.main([str(missing), "--dest", str(dest)]) == 1
+
+
+def test_fetch_realdocs_manual_never_downloads(tmp_path, capsys):
+    fetch = _fetch_module()
+    src = tmp_path / "law.hwpx"
+    src.write_bytes(b"law body")
+    good = fetch.sha256(src)
+
+    def sources(sha):
+        p = tmp_path / "sources.json"
+        p.write_text(json.dumps({"documents": [{"id": "law-02", "page_url": "https://law.example/page",
+            "manual_steps": ["본문 저장 버튼으로 HWPX를 받는다"],
+            "files": [{"format": "hwpx", "url": src.as_uri(), "filename": "law-02.hwpx", "sha256": sha,
+                       "manual": True}]}]}), encoding="utf-8")
+        return p
+
+    dest = tmp_path / "realdocs"
+    # 주소가 있어도 manual이면 내려받지 않고 안내만 한다
+    assert fetch.main([str(sources(good)), "--dest", str(dest)]) == 1
+    assert not (dest / "law-02.hwpx").exists()
+    err = capsys.readouterr().err
+    assert "직접 받기: law-02.hwpx" in err and "https://law.example/page" in err and "본문 저장 버튼" in err
+
+    # 직접 넣어 두면 sha만 확인한다
+    (dest / "law-02.hwpx").write_bytes(src.read_bytes())
+    assert fetch.main([str(sources(good)), "--dest", str(dest)]) == 0
+    assert fetch.main([str(sources("0" * 64)), "--dest", str(dest)]) == 1
+    assert "판(시행일)이 바뀌었을 수" in capsys.readouterr().err

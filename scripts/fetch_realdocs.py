@@ -5,6 +5,8 @@
 - 이미 받은 파일은 다시 받지 않고 sha256만 확인한다.
 - sources.json의 sha256이 null이면 계산해 보여 준다. --write-sha를 주면 sources.json에 적는다.
 - 받지 못하면 직접 받을 수 있게 page_url과 저장할 이름을 알려 준다.
+- "manual": true인 파일(법령처럼 브라우저 버튼으로만 받을 수 있는 것)은 내려받기를 시도하지 않는다.
+  없으면 문서의 manual_steps대로 직접 받으라고 안내하고, sha가 다르면 판이 바뀌었을 수 있다고 알려 준다.
 - 종료 코드: 모두 성공이면 0, 받지 못한 파일이나 sha 불일치가 하나라도 있으면 1.
 
 파일 자체는 저장소에 넣지 않는다(.realdocs/는 .gitignore). 저장소에는 주소와 sha만 둔다.
@@ -37,6 +39,13 @@ def download(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
+def _manual_help(doc: dict, target: Path) -> str:
+    lines = [f"  페이지: {doc.get('page_url') or '-'}"]
+    lines += [f"  - {s}" for s in doc.get("manual_steps") or []]
+    lines.append(f"  저장할 곳: {target}")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="실문서 평가 파일 받기")
     ap.add_argument("sources")
@@ -54,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
     for doc in data.get("documents", []):
         for f in doc.get("files", []):
             target = dest / f["filename"]
+            manual = bool(f.get("manual"))
+            if not target.is_file() and manual:
+                failed += 1
+                print(f"직접 받기: {f['filename']}\n{_manual_help(doc, target)}", file=sys.stderr)
+                continue
             if not target.is_file():
                 try:
                     download(f["url"], target)
@@ -76,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
             elif want != actual:
                 failed += 1
                 print(f"sha 불일치: {f['filename']} (기대 {want}, 실제 {actual})", file=sys.stderr)
+                if manual:
+                    print("  판(시행일)이 바뀌었을 수 있습니다. 정답표와 같은 판인지 확인하세요.\n"
+                          + _manual_help(doc, target), file=sys.stderr)
             else:
                 print(f"확인: {f['filename']}")
     if wrote:
