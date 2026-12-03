@@ -173,10 +173,16 @@ korag eval 평가.json
 
 ## 개발
 
+파이썬 3.11 이상이 필요합니다(3.11~3.13에서 시험). 개발 환경은 [uv](https://docs.astral.sh/uv/)로 만듭니다.
+
 ```bash
-pip install -e ".[dev]" pymupdf4llm
-pytest
+uv python install 3.11 3.12 3.13
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -e ".[dev]" pymupdf4llm   # pymupdf4llm은 AGPL이라 따로 설치(테스트용)
+.venv/bin/pytest -q
 ```
+
+3.11·3.13에서도 확인하려면 `.venv-py311`, `.venv-py313`을 같은 방법으로 만들어 `pytest`를 돌립니다.
 
 ## 라이선스
 
