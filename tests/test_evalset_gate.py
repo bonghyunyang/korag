@@ -70,6 +70,35 @@ def test_all_pass_is_go_and_paths_are_relative(tmp_path):
     files = [f["file"] for d in data["documents"] for f in d["files"]]
     assert files and not any(f.startswith("/") for f in files)
     assert "python" in data["env"]
+    assert data["gate_is_default"] is True
+
+
+def test_engine_error_is_one_line_without_absolute_path(tmp_path, monkeypatch):
+    cases = write_cases(tmp_path, full_set())
+
+    def boom(path, **_):
+        raise RuntimeError(f"모든 엔진이 실패했습니다.\nsyhwp: 실패 ('{path}')")
+
+    monkeypatch.setattr(evalset, "ingest", boom)
+    report = evalset.run(cases, gate=Gate())
+    err = report.cases[0].error
+    assert err == "RuntimeError: 모든 엔진이 실패했습니다. / syhwp: 실패 ('../docs/d00.md')"
+    assert str(tmp_path) not in report.table(Gate())
+
+
+def test_gate_defaults_are_the_agreed_criteria():
+    # K2: 합의된 0단계 기준. 바꾸려면 이 테스트와 계획을 함께 고쳐야 한다
+    g = Gate()
+    assert (g.min_recall, g.min_row, g.min_pass_docs, g.max_missed_failures) == (0.9, 0.8, 7, 0)
+    assert (g.expected_docs, g.expected_files) == (10, 13)
+
+
+def test_overridden_gate_is_marked_not_default(tmp_path, capsys):
+    cases = write_cases(tmp_path, full_set())
+    out = tmp_path / "results.json"
+    assert main(["eval", str(cases), "--gate", "--min-recall", "0.5", "--json", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["gate_is_default"] is False
+    assert "기본 기준이 아닌 값" in capsys.readouterr().err
 
 
 def test_missed_failure_forces_no_go(tmp_path):

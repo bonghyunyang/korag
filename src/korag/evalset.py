@@ -261,6 +261,7 @@ class EvalReport:
             "missed_failures": len(self.missed_failures(gate)),
             "total_files": len(self.cases),
             "gate": asdict(gate),
+            "gate_is_default": gate == Gate(),  # 합의된 기준 그대로 판정했는지(K2)
             "normalization": NORMALIZATION,
             "cases_meta": self.meta,
             "env": env or {},
@@ -410,6 +411,12 @@ def _missed_pages(path: Path, phrases: list[str]) -> dict[str, list[int]]:
     return out
 
 
+def _clean_error(e: Exception, path: Path, rel: str) -> str:
+    """결과 파일에 내 컴퓨터 절대경로가 남지 않게 하고, 표가 깨지지 않게 한 줄로 만든다."""
+    msg = f"{type(e).__name__}: {e}".replace(str(path), rel)
+    return " / ".join(line.strip() for line in msg.splitlines() if line.strip())
+
+
 def _evaluate(path: Path, base: Path, doc: str, expect: list[str], same_row: list[list[str]], **opts: Any) -> CaseResult:
     rel = _rel(path, base)
     try:
@@ -418,7 +425,7 @@ def _evaluate(path: Path, base: Path, doc: str, expect: list[str], same_row: lis
         return CaseResult(
             file=rel, engine="-", quality=0.0, text_hit=0, text_total=len(expect), row_hit=0,
             row_total=len(same_row), missed=list(expect) + [" + ".join(v) for v in same_row],
-            doc=doc, ok=False, error=f"{type(e).__name__}: {e}",
+            doc=doc, ok=False, error=_clean_error(e, path, rel),
         )
     raw = res.doc.markdown()
     body = normalize_text(raw)
