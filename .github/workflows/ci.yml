@@ -1,0 +1,27 @@
+# Actions 무료 시간을 아끼려고 손으로만 실행한다(workflow_dispatch).
+# 못 돌리는 경우에는 로컬에서 같은 명령(README 개발 절)을 3.11~3.13 venv로 돌리고 결과를 PR에 붙인다.
+name: ci
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python ${{ matrix.python }}
+      - run: uv pip install -e ".[dev]" pymupdf4llm
+      - run: uv run --no-sync pytest -q
