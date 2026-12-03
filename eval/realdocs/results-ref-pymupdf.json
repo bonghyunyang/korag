@@ -1,0 +1,498 @@
+{
+  "verdict": "no-go",
+  "passed_docs": 5,
+  "total_docs": 10,
+  "missed_failures": 2,
+  "total_files": 13,
+  "gate": {
+    "min_recall": 0.9,
+    "min_row": 0.8,
+    "min_pass_docs": 7,
+    "expected_docs": 10,
+    "expected_files": 13,
+    "max_missed_failures": 0,
+    "expect_range": [
+      5,
+      10
+    ],
+    "same_row_range_if_table": [
+      2,
+      3
+    ]
+  },
+  "gate_is_default": true,
+  "normalization": "nfkc-dot-ws-v1",
+  "cases_meta": {
+    "reviewed_by": "bonghyunyang (초안 그대로 승인, 2026-12-04 대화에서 위임)",
+    "reviewed_at": "2026-12-04",
+    "normalization": "nfkc-dot-ws-v1"
+  },
+  "env": {
+    "python": "3.12.16",
+    "korag": "0.1.0",
+    "korag_commit": "b254f81",
+    "opendataloader-pdf": "2.5.24",
+    "pymupdf4llm": "2.2",
+    "syhwp": "0.0.8",
+    "python-docx": "1.2.0",
+    "python-pptx": "1.0.2",
+    "kiwipiepy": "0.25.1",
+    "pypdfium2": "5.15.2",
+    "java": "openjdk version \"11.0.26\" 2025-01-21 LTS"
+  },
+  "documents": [
+    {
+      "doc": "press-01",
+      "passed": true,
+      "files": [
+        {
+          "file": "../../.realdocs/press-01.hwpx",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 93개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 21개"
+          ]
+        },
+        {
+          "file": "../../.realdocs/press-01.pdf",
+          "engine": "opendataloader",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 103개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 30개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "press-02",
+      "passed": false,
+      "files": [
+        {
+          "file": "../../.realdocs/press-02.hwpx",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 0.95,
+          "summary": "점수 0.95 · 표의 빈 칸이 60%를 넘음",
+          "error": null,
+          "text_hit": 6,
+          "text_total": 6,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 27개)",
+            "검수: 점수 0.95 · 표의 빈 칸이 60%를 넘음",
+            "청킹: 조각 13개"
+          ]
+        },
+        {
+          "file": "../../.realdocs/press-02.pdf",
+          "engine": "opendataloader",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 6,
+          "text_total": 6,
+          "text_rate": 1.0,
+          "row_hit": 1,
+          "row_total": 3,
+          "row_rate": 0.3333,
+          "passed": false,
+          "missed_failure": true,
+          "missed": [
+            "공익활동형 + 70.9만 개 + 75.9만 개 + +5만 개",
+            "역량활용형 + 19.7만 개 + 26.5만 개 + +6.8만 개"
+          ],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 35개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 10개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "press-03",
+      "passed": true,
+      "files": [
+        {
+          "file": "../../.realdocs/press-03.hwpx",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 23개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 12개"
+          ]
+        },
+        {
+          "file": "../../.realdocs/press-03.pdf",
+          "engine": "opendataloader",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 25개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 12개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "law-01",
+      "passed": false,
+      "files": [
+        {
+          "file": "../../.realdocs/law-01.hwp",
+          "engine": "-",
+          "ok": false,
+          "quality": 0.0,
+          "summary": "",
+          "error": "NoEngineError: 모든 엔진이 실패했습니다. / syhwp: 실패 (UnsupportedFormatError: Not an HWP or HWPX file: '../../.realdocs/law-01.hwp')",
+          "text_hit": 0,
+          "text_total": 7,
+          "text_rate": 0.0,
+          "row_hit": 0,
+          "row_total": 0,
+          "row_rate": null,
+          "passed": false,
+          "missed_failure": false,
+          "missed": [
+            "근로조건의 기준을 정함으로써 근로자의 기본적 생활을 보장",
+            "1주 간의 근로시간은 휴게시간을 제외하고 40시간을 초과할 수 없다",
+            "80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다",
+            "제76조의2(직장 내 괴롭힘의 금지)",
+            "상시 10명 이상의 근로자를 사용하는 사용자",
+            "3년 이하의 징역 또는 3천만원 이하의 벌금에 처한다",
+            "제8조(벌칙에 관한 적용례)"
+          ],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": []
+        }
+      ]
+    },
+    {
+      "doc": "law-02",
+      "passed": true,
+      "files": [
+        {
+          "file": "../../.realdocs/law-02.hwpx",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 0,
+          "row_total": 0,
+          "row_rate": null,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 1154개)",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 226개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "rfp-01",
+      "passed": true,
+      "files": [
+        {
+          "file": "../../.realdocs/rfp-01.hwp",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 0.6,
+          "summary": "점수 0.60 · 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음",
+          "error": null,
+          "text_hit": 6,
+          "text_total": 6,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 266개)",
+            "검수: 점수 0.60 · 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음",
+            "청킹: 조각 60개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "rfp-02",
+      "passed": true,
+      "files": [
+        {
+          "file": "../../.realdocs/rfp-02.hwp",
+          "engine": "syhwp",
+          "ok": true,
+          "quality": 0.85,
+          "summary": "점수 0.85 · 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음",
+          "error": null,
+          "text_hit": 5,
+          "text_total": 5,
+          "text_rate": 1.0,
+          "row_hit": 3,
+          "row_total": 3,
+          "row_rate": 1.0,
+          "passed": true,
+          "missed_failure": false,
+          "missed": [],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: syhwp",
+            "syhwp: 읽기 완료 (블록 195개)",
+            "검수: 점수 0.85 · 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음 / 표의 빈 칸이 60%를 넘음",
+            "청킹: 조각 41개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "report-01",
+      "passed": false,
+      "files": [
+        {
+          "file": "../../.realdocs/report-01.pdf",
+          "engine": "opendataloader+pymupdf",
+          "ok": true,
+          "quality": 1.0,
+          "summary": "점수 1.00 · 문제 없음",
+          "error": null,
+          "text_hit": 7,
+          "text_total": 7,
+          "text_rate": 1.0,
+          "row_hit": 1,
+          "row_total": 3,
+          "row_rate": 0.3333,
+          "passed": false,
+          "missed_failure": true,
+          "missed": [
+            "충북 + 29.8 + 3.4 + 38.2",
+            "C19 + 석유정제 + 코크스, 연탄 및 석유정제품 제조업"
+          ],
+          "missed_pages": {},
+          "bad_pages": [],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 2331개)",
+            "검수: 점수 0.96 · p.39 원문 글자의 70%만 읽힘 / p.43 원문 글자의 70%만 읽힘 / p.53 원문 글자의 12%만 읽힘",
+            "pymupdf: [39, 43, 53]쪽 다시 읽음 → [39, 43, 53]쪽 교체",
+            "검수: 점수 1.00 · 문제 없음",
+            "청킹: 조각 195개"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "report-02",
+      "passed": false,
+      "files": [
+        {
+          "file": "../../.realdocs/report-02.pdf",
+          "engine": "opendataloader+pymupdf",
+          "ok": false,
+          "quality": 0.789,
+          "summary": "점수 0.79 · p.2 글자 없이 그림만 있는 쪽(스캔본 추정) / p.2 표의 빈 칸이 60%를 넘음 / p.3 글자 없이 그림만 있는 쪽(스캔본 추정) / p.3 표의 빈 칸이 60%를 넘음",
+          "error": null,
+          "text_hit": 4,
+          "text_total": 7,
+          "text_rate": 0.5714,
+          "row_hit": 0,
+          "row_total": 3,
+          "row_rate": 0.0,
+          "passed": false,
+          "missed_failure": false,
+          "missed": [
+            "고추 생산량은 6만 3천톤으로 전년보다 3.1% 증가",
+            "참깨 생산량은 1만 3천톤으로 전년보다 16.0% 증가",
+            "고랭지감자 생산량은 15만 6천톤으로 전년보다 36.6% 증가",
+            "고추 + 25,743 + 25,364",
+            "참깨 + 19,298 + 21,422",
+            "고랭지감자 + 3,605 + 4,648 + 28.9"
+          ],
+          "missed_pages": {},
+          "bad_pages": [
+            2,
+            3
+          ],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 1097개)",
+            "검수: 점수 0.73 · p.2 글자 없이 그림만 있는 쪽(스캔본 추정) / p.2 표의 빈 칸이 60%를 넘음 / p.3 글자 없이 그림만 있는 쪽(스캔본 추정) / p.3 표의 빈 칸이 60%를 넘음 / p.5 표의 칸 수가 행마다 다름 [10, 11]",
+            "pymupdf: [2, 3, 5]쪽 다시 읽음 → [5]쪽 교체",
+            "검수: 점수 0.79 · p.2 글자 없이 그림만 있는 쪽(스캔본 추정) / p.2 표의 빈 칸이 60%를 넘음 / p.3 글자 없이 그림만 있는 쪽(스캔본 추정) / p.3 표의 빈 칸이 60%를 넘음",
+            "청킹: 조각 36개",
+            "주의: 검수를 통과하지 못한 쪽이 남아 있습니다 → 점수 0.79 · p.2 글자 없이 그림만 있는 쪽(스캔본 추정) / p.2 표의 빈 칸이 60%를 넘음 / p.3 글자 없이 그림만 있는 쪽(스캔본 추정) / p.3 표의 빈 칸이 60%를 넘음"
+          ]
+        }
+      ]
+    },
+    {
+      "doc": "report-03",
+      "passed": false,
+      "files": [
+        {
+          "file": "../../.realdocs/report-03.pdf",
+          "engine": "opendataloader+pymupdf",
+          "ok": false,
+          "quality": 0.965,
+          "summary": "점수 0.96 · p.4 글자 없이 그림만 있는 쪽(스캔본 추정) / p.5 글자 없이 그림만 있는 쪽(스캔본 추정)",
+          "error": null,
+          "text_hit": 5,
+          "text_total": 7,
+          "text_rate": 0.7143,
+          "row_hit": 1,
+          "row_total": 3,
+          "row_rate": 0.3333,
+          "passed": false,
+          "missed_failure": false,
+          "missed": [
+            "지속 일자리는 1,564.3만개(73.2%)",
+            "신규 일자리는 245.3만개(11.5%)",
+            "보건·사회복지 + 288.6 + 199.8 + 53.8 + 35.0 + 20.3 + 16.1",
+            "숙박·음식 + 103.2 + 53.4 + 23.3 + 26.5 + 19.3 + 6.7"
+          ],
+          "missed_pages": {
+            "지속 일자리는 1,564.3만개(73.2%)": [
+              6
+            ],
+            "신규 일자리는 245.3만개(11.5%)": [
+              6
+            ]
+          },
+          "bad_pages": [
+            4,
+            5
+          ],
+          "overlap_pages": [],
+          "jamo_in_output": false,
+          "log": [
+            "엔진 순서: opendataloader → pymupdf",
+            "opendataloader: 읽기 완료 (블록 1199개)",
+            "검수: 점수 0.90 · p.4 글자 없이 그림만 있는 쪽(스캔본 추정) / p.5 글자 없이 그림만 있는 쪽(스캔본 추정) / p.6 표의 칸 수가 행마다 다름 [1, 2] / p.6 표의 빈 칸이 60%를 넘음",
+            "pymupdf: [4, 5, 6]쪽 다시 읽음 → [6]쪽 교체",
+            "검수: 점수 0.96 · p.4 글자 없이 그림만 있는 쪽(스캔본 추정) / p.5 글자 없이 그림만 있는 쪽(스캔본 추정)",
+            "청킹: 조각 172개",
+            "주의: 검수를 통과하지 못한 쪽이 남아 있습니다 → 점수 0.96 · p.4 글자 없이 그림만 있는 쪽(스캔본 추정) / p.5 글자 없이 그림만 있는 쪽(스캔본 추정)"
+          ]
+        }
+      ]
+    }
+  ]
+}

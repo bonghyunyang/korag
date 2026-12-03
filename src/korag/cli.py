@@ -82,6 +82,8 @@ def _eval(args: argparse.Namespace) -> int:
         return 2
 
     print(report.table(gate if args.gate else None))
+    if args.gate and gate != evalset.Gate():
+        print("주의: 합의된 기본 기준이 아닌 값으로 판정했습니다. 0단계 공식 판정으로 쓰지 마세요.", file=sys.stderr)
     if args.json:
         data = report.to_dict(gate, env)
         if not args.gate:
