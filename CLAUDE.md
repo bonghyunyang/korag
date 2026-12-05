@@ -8,7 +8,7 @@
 ```bash
 pip install -e ".[dev]" pymupdf4llm   # pymupdf4llm은 AGPL이라 따로 설치 (테스트에 필요)
 korag doctor                          # 엔진 설치 상태 확인
-pytest -q                             # 18개 통과해야 함
+pytest -q                             # 전부 통과해야 함 (자바 없으면 opendataloader 테스트 3개는 skip)
 ```
 
 - 파이썬 3.10 이상. PDF 기본 엔진은 자바 11 이상 필요
