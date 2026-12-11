@@ -10,7 +10,7 @@ repair는 문제 있는 쪽만 다음 엔진으로 다시 읽고, 나아진 쪽�
 from __future__ import annotations
 
 import operator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
@@ -22,7 +22,7 @@ from .enrich import summarize_tables
 from .parsers import NoEngineError, VisionParser, engines_for
 from .parsers.base import Parser
 from .quality import inspect
-from .schema import Chunk, ParsedDoc, QualityReport
+from .schema import Block, Chunk, ParsedDoc, QualityReport
 
 
 class IngestState(TypedDict, total=False):
@@ -49,6 +49,7 @@ def build_ingest_graph(
     llm: Any = None,
     engines: list[Parser] | None = None,
     min_coverage: float = 0.7,
+    describe_images: bool = False,
     chunk_options: dict | None = None,
 ):
     """수집 그래프를 만든다.
@@ -56,6 +57,8 @@ def build_ingest_graph(
     vision: 그림을 읽을 수 있는 채팅 모델(또는 `(png, prompt) -> str` 함수). 주면 마지막 수단으로 쓴다.
     llm: 표 요약용 채팅 모델. 주면 표 조각에 요약을 붙인다.
     engines: 시도할 엔진을 직접 지정(순서대로). 안 주면 설치된 엔진에서 자동 선택.
+    describe_images: True면 글이 있으면서 그림도 있는 PDF 쪽의 차트·도표를 비전 모델로 설명해 붙인다.
+        (글자 검수를 통과한 쪽의 그림 속 숫자까지 검색되게 할 때. 그림 있는 쪽마다 비전 호출 = 비용 증가)
     """
     chunk_options = chunk_options or {}
 
@@ -114,10 +117,59 @@ def build_ingest_graph(
             cand = parser.parse(state["path"], pages=pages)
             cand_report = inspect(cand, pages=pages, min_coverage=min_coverage, **facts)
             fixed = pages - {p for p in cand_report.bad_pages if p is not None}
+            # 완전히 통과하지 못해도, 깨짐 없이 내용이 늘었으면 부분 개선으로 받아들인다.
+            # (예: 글이 거의 없는 그림 표지를 비전이 읽으면 제목 한 줄만 나온다 — 없는 것보다 낫다)
+            broken = {"broken_chars", "jamo_split", "mojibake", "wrong_script"}
+
+            def _nchars(d: ParsedDoc, p: int) -> int:
+                return sum(len(t) for b in d.page_blocks(p) for t in b.text.split())
+
+            improved = set()
+            for p in pages - fixed:
+                codes = {i.code for i in cand_report.issues if i.page == p and i.severe}
+                if not (codes & broken) and _nchars(cand, p) > _nchars(doc, p):
+                    improved.add(p)
             msg = f"{parser.name}: {sorted(pages)}쪽 다시 읽음 → {sorted(fixed) or '없음'}쪽 교체"
-            return {"doc": doc.replace_pages(cand, fixed), "queue": queue, "log": [msg]}
+            if improved:
+                msg += f", {sorted(improved)}쪽 부분 개선"
+            return {"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": [msg]}
         except Exception as e:
             return {"queue": queue, "log": [f"{parser.name}: 실패 ({type(e).__name__}: {e})"]}
+
+    IMAGE_PROMPT = (
+        "이 문서 쪽에 있는 차트·그래프·도표·인포그래픽만 설명해 주세요.\n"
+        "- 각 그림마다: 무엇을 보여 주는지 한 문장 + 그림 안의 항목·숫자·순위를 빠짐없이 적습니다.\n"
+        "- 본문 텍스트는 옮기지 않습니다. 로고·장식은 무시합니다.\n"
+        "- 설명할 그림이 없으면 '없음' 한 단어만 출력합니다."
+    )
+
+    def describe(state: IngestState) -> dict:
+        """글자 검수는 통과했지만 그림도 있는 쪽: 차트 속 숫자를 비전으로 뽑아 image 블록으로 붙인다."""
+        doc = state["doc"]
+        image_pages = state.get("facts", {}).get("image_pages") or set()
+        if not image_pages or not pdfutil.available():
+            return {"log": []}
+        vp = VisionParser(vision, prompt=IMAGE_PROMPT)
+        blocks = list(doc.blocks)
+        added = []
+        for p in sorted(image_pages):
+            page_blocks = doc.page_blocks(p)
+            text_n = sum(len(t) for b in page_blocks for t in b.text.split())
+            if text_n < 20:  # 스캔·빈 쪽은 repair(전체 비전)의 몶
+                continue
+            if any(b.kind == "image" and b.text for b in page_blocks):  # 이미 설명 있음
+                continue
+            try:
+                desc = vp._read(pdfutil.render_png(state["path"], p, 2.0)).strip()
+            except Exception as e:
+                return {"log": [f"그림 설명 중단 ({type(e).__name__}: {e})"]}
+            if desc and not desc.startswith("없음"):
+                idx = max(i for i, b in enumerate(blocks) if b.page == p)
+                blocks.insert(idx + 1, Block("image", desc, page=p))
+                added.append(p)
+        if not added:
+            return {"log": ["그림 설명: 추가할 쪽 없음"]}
+        return {"doc": replace(doc, blocks=blocks), "log": [f"그림 설명 추가: {added}쪽"]}
 
     def make_chunks(state: IngestState) -> dict:
         chunks = chunk_doc(state["doc"], **chunk_options)
@@ -140,7 +192,12 @@ def build_ingest_graph(
     g.add_edge(START, "route")
     g.add_edge("route", "parse")
     g.add_edge("parse", "inspect")
-    g.add_conditional_edges("inspect", decide, {"repair": "repair", "chunk": "chunk"})
+    if describe_images and vision is not None:
+        g.add_node("describe", describe)
+        g.add_conditional_edges("inspect", decide, {"repair": "repair", "chunk": "describe"})
+        g.add_edge("describe", "chunk")
+    else:
+        g.add_conditional_edges("inspect", decide, {"repair": "repair", "chunk": "chunk"})
     g.add_edge("repair", "inspect")
     if llm is not None:
         g.add_node("enrich", enrich)

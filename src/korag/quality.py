@@ -60,6 +60,12 @@ def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
     if jamo > 10 and jamo / (jamo + hangul) > 0.3:
         issues.append(Issue("jamo_split", "한글 자모가 풀려서 나옴(ㅎㅏㄴㄱㅡㄹ)", page))
 
+    # 한국 문서인데 한글보다 한자가 많으면 잘못된 OCR(중국어 모델 등)·글꼴 깨짐을 의심한다.
+    # 실제 사례: 한국어 스캔 PDF를 중국어 OCR이 읽으면 "豆量 召(Gram)望章礼" 같은 결과가 나온다.
+    hanja = sum(1 for c in chars if "\u4e00" <= c <= "\u9fff")
+    if hanja >= 5 and hanja > hangul:
+        issues.append(Issue("wrong_script", f"한글 대신 한자 위주로 읽힘(한자 {hanja}자, 한글 {hangul}자)", page))
+
     latin1 = sum(1 for c in chars if "À" <= c <= "ÿ")
     if latin1 > 10 and latin1 / n > 0.15:
         issues.append(Issue("mojibake", "인코딩이 깨진 것으로 보임", page))

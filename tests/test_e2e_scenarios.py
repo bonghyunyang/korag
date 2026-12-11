@@ -100,7 +100,10 @@ def test_s1_text_pdf_full_pipeline(sample_pdf):
 def test_s2_scan_pdf_flagged_without_vision(scan_pdf):
     res = ingest(scan_pdf, engines=[get("pymupdf")])
     assert not res.report.ok
-    assert any(i.code == "scan_page" for i in res.report.issues)
+    # rapidocr이 깔려 있으면 pymupdf가 내부 OCR(중국어 모델)을 돌려 scan_page 대신
+    # wrong_script/broken으로 걸릴 수 있다. 어느 쪽이든 "조용한 통과"만 아니면 된다.
+    codes = {i.code for i in res.report.issues}
+    assert codes & {"scan_page", "wrong_script", "broken_chars", "empty"}, codes
     assert any("검수를 통과하지 못한" in line for line in res.log)
 
 
@@ -126,6 +129,66 @@ def test_s3_mixed_pdf_only_bad_page_goes_to_vision(mixed_pdf):
     p2 = "\n".join(b.text for b in res.doc.page_blocks(2))
     assert "감사 기간" in p1 and "지적사항" in p2
     assert res.doc.engine == "pymupdf+vision"
+
+
+# ---------- S10 비전이 짧은 글만 읽어도 부분 개선으로 받아들인다 ----------
+
+class _EmptyEngine:
+    """아무것도 못 읽는 엔진 (스캔본에서 흔한 상황)."""
+
+    name = "empty"
+    suffixes = (".pdf",)
+
+    def available(self):
+        return True
+
+    def parse(self, path, pages=None):
+        return ParsedDoc(source=str(path), engine=self.name, blocks=[])
+
+
+def test_s10_short_vision_output_accepted_as_partial_improvement(scan_pdf):
+    """그림뿐인 섹션 표지를 비전이 제목 한 줄로 읽으면(20자 미만),
+    검수는 여전히 경고하되 내용은 버리지 않고 받아들여야 한다 (실문서 mezzo 사례)."""
+    vision = _fake_vision("표지: 공문서")
+    res = ingest(scan_pdf, engines=[_EmptyEngine(), VisionParser(vision)])
+    assert "표지: 공문서" in res.doc.markdown()
+    assert any("부분 개선" in line for line in res.log), res.log
+    assert not res.report.ok  # 정직한 플래그는 유지된다
+
+
+# ---------- S11 글이 있는 쪽의 차트를 비전 설명으로 보강 ----------
+
+def test_s11_describe_images_adds_chart_text(tmp_path):
+    """글자 검수는 통과하지만 차트가 있는 쪽(mezzo p.11 사례): describe_images로 그림 설명을 붙인다."""
+    import pymupdf
+
+    chart_src = pymupdf.open()
+    cp = chart_src.new_page()
+    cp.insert_text((100, 100), "CHART", fontsize=30)
+    pix = cp.get_pixmap(dpi=72)
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 80), "제1장 이용 현황", fontname="korea", fontsize=14)
+    page.insert_text((72, 110), "□ 조사 개요: 인터넷 서비스 이용률을 조사하였다. 수치는 아래 그림과 같다.", fontname="korea", fontsize=11)
+    page.insert_image(pymupdf.Rect(72, 150, 300, 330), pixmap=pix)
+    path = tmp_path / "이용률.pdf"
+    doc.save(path)
+
+    calls = []
+
+    def vision(png, prompt):
+        assert png.startswith(b"\x89PNG") and "차트" in prompt
+        calls.append(1)
+        return "인터넷 서비스 이용률 순위 차트: 1위 메신저 98%, 2위 이메일 86%"
+
+    res = ingest(path, engines=[get("pymupdf")], vision=vision, describe_images=True)
+    assert res.report.ok and len(calls) == 1
+    assert any("그림 설명 추가" in line for line in res.log), res.log
+    text = "\n".join(c.text for c in res.chunks)
+    assert "메신저 98%" in text
+    # 꾰지 않은 쪽(없음)은 describe 대상이 아니고, 기존 본문도 그대로
+    assert "조사 개요" in text
 
 
 # ---------- S4 깨진 엔진 → 쪽 단위 교체 ----------

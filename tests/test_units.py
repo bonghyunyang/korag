@@ -20,6 +20,17 @@ def test_quality_catches_broken_text():
     assert codes("□ 추진 배경: 정상적인 한국어 문장입니다.") == set()
 
 
+def test_quality_catches_wrong_script():
+    """중국어 OCR이 한국어 스캔을 읽으면 한자 위주 결과가 나온다 — 실문서에서 검수가 놓쳐던 가짜 통과 사례."""
+    codes = lambda text: {i.code for i in check_blocks([Block("text", text)])}
+    # 한글 없이 한자 위주 (중국어 모델 OCR 결과 흔내)
+    assert "wrong_script" in codes("豆量 召(Gram, Giemsa)望章礼 引日早 圣叫 1511立1994 試験結果")
+    # 한글 위주 + 한자 소량 혼용(판결문 등)은 정상
+    assert "wrong_script" not in codes("원고의 請求를 棄却한다. 이 규정은 문서 처리에 필요한 사항을 정한다. 소송비용은 피고가 부담한다.")
+    # 영문 전용 쪽도 정상
+    assert "wrong_script" not in codes("This page is an English abstract of the Korean journal article.")
+
+
 def test_quality_catches_ragged_table():
     issues = check_blocks([Block("table", "|a|b|c|\n|---|---|---|\n|1|2|\n|3|4|5|")])
     assert [i.code for i in issues] == ["table_ragged"]

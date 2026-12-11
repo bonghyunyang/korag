@@ -47,6 +47,30 @@ def _p(text):
 
 
 @pytest.fixture
+def sample_hwpml(tmp_path):
+    """국가법령정보센터 "HWP 저장" 결과물 형식(XML인데 확장자는 .hwp)."""
+    def para(text):
+        return f'<P><TEXT CharShape="1"><CHAR>{text}</CHAR></TEXT></P>'
+
+    def cell(r, c, text, colspan=1):
+        return (f'<CELL RowAddr="{r}" ColAddr="{c}" RowSpan="1" ColSpan="{colspan}">'
+                f'<PARALIST>{para(text)}</PARALIST></CELL>')
+
+    table = ('<TABLE RowCount="2" ColCount="3">'
+             '<ROW>' + cell(0, 0, "구분", 2) + cell(0, 2, "금액") + '</ROW>'
+             '<ROW>' + cell(1, 0, "과태료") + cell(1, 1, "1차") + cell(1, 2, "300만원") + '</ROW>'
+             '</TABLE>')
+    xml = ('<?xml version="1.0" encoding="utf-8"?><HWPML Version="2.1"><HEAD SecCnt="1"/>'
+           '<BODY><SECTION Id="0">'
+           + para("제1조(목적) 이 영은 과태료 부과에 필요한 사항을 정한다.")
+           + f'<P><TEXT CharShape="1"><CHAR>별표: </CHAR>{table}<CHAR> 끝.</CHAR></TEXT></P>'
+           + '</SECTION></BODY></HWPML>')
+    path = tmp_path / "별표.hwp"
+    path.write_text(xml, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
 def sample_hwpx(tmp_path):
     rows = "".join(
         "<hp:tr>" + "".join(f"<hp:tc><hp:subList>{_p(c)}</hp:subList></hp:tc>" for c in row) + "</hp:tr>" for row in ROWS

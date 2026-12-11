@@ -1,46 +1,84 @@
 # korag
 
-한국 문서를 RAG에 바로 쓸 수 있게 **읽고 → 검수하고 → 고치고 → 잘라 주는** LangGraph 기반 파이프라인입니다.
+> 한국어 요약: [README.ko.md](README.ko.md)
 
-HWP·HWPX·PDF·PPTX·DOCX·마크다운을 같은 방식으로 다룹니다.
+**When your RAG gives wrong answers, the real cause is usually the input.** korag is a
+**parsing & inspection layer** for Korean documents: it checks page by page whether a
+document was actually read correctly before it enters your AI, re-reads broken pages
+with a different engine, and honestly flags what it could not fix.
 
-> 상태: v0.1 (뼈대). 만든 샘플 문서로만 검증했습니다. 실제 공문서·보고서로 돌려 본 결과는 아직 없습니다.
+It handles HWP, HWPX, PDF, PPTX, DOCX and Markdown the same way, and sits in front of
+whatever embeddings, vector store and chains you already use (built on LangGraph).
 
-## 왜 만드나
+```python
+from korag import ingest
 
-한국 문서는 표와 그림이 많고, HWP처럼 해외 도구가 못 읽는 형식이 섞여 있습니다.
-좋은 파서는 이미 여럿 있지만, 실제로 써 보면 이런 일이 생깁니다.
-
-- 파서가 **조용히** 본문을 빼먹거나 표를 망가뜨려도 알아챌 방법이 없다
-- 문서마다 잘 맞는 파서가 달라서 매번 손으로 바꿔 끼워야 한다
-- 「제3조」나 「□ ○ -」 같은 한국 문서 구조를 무시하고 글자 수로만 자른다
-
-korag은 파서를 새로 만들지 않습니다. 좋은 파서들을 **골라 쓰고, 결과를 검수하고, 문제 있는 쪽만 다른 엔진으로 다시 읽습니다.**
-
-## 설치
-
-```bash
-pip install "korag[all]"        # PDF·HWP·오피스·한국어 형태소까지 전부
-pip install "korag[hwp]"        # 필요한 것만 골라서도 됩니다: pdf, hwp, office, ko
-korag doctor                    # 어떤 엔진이 준비됐는지 확인
+result = ingest("사업계획서.hwpx")
+for chunk in result.chunks:      # pieces ready for RAG
+    print(chunk.text, chunk.meta)
 ```
 
-PDF 기본 엔진(OpenDataLoader PDF)은 자바 11 이상이 필요합니다.
+> Status: v0.1. Validated against 21 real public/corporate documents (8 PDF + 13 HWP-family)
+> and 26 real questions (numbers below).
 
-## 쓰는 법
+## The accident this tool prevents
+
+This actually happened during validation. A parser read a scanned Korean medical document
+and produced Chinese-character garbage like `豆量 召望章礼`. The scary part: without
+inspection, that garbage **passes as "no issues" and goes straight into your vector DB**.
+A user asks a question, the AI answers from garbage, and nobody ever learns why it's wrong.
+
+korag's inspection caught it ("this should be Hangul, why is it mostly Hanja?"), re-read
+the pages with another engine, and replaced them with a clean result. This kind of
+**silent failure** is happening inside countless document chatbots right now, and there
+was no tool that catches it.
+
+If the AI chatbot is the chef, documents are the ingredients. korag is the inspector who
+checks the ingredients before they enter the kitchen. However good the chef (GPT, Claude),
+without inspection you occasionally serve a bad dish — and the customer blames the chef.
+
+## Who this is for
+
+If **"Korean documents + RAG + repeated operation"** all apply to you, this is your tool.
+
+| Who | Pain | What korag gives you |
+|---|---|---|
+| In-house document chatbot developers | Broken parses silently enter the vector DB; only the answers get weird | Per-page inspection score + automatic retry — feeding garbage unknowingly becomes structurally impossible |
+| Public-sector / government SI developers | Foreign tools choke on HWP/HWPX; air-gapped networks rule out APIs | HWP5, HWPX and HWPML support + everything runs without any model (vision is optional) |
+| Legal tech / regulation Q&A | Splitting mid-article kills source attribution | Article-aware chunking (recognizes 제N조의M) + `[document > chapter > article]` path metadata |
+| Scanned IR / contract analysis | Feeding whole documents to a vision model is a cost bomb | Detects scanned pages and sends only those to vision (measured: 1 page out of a 92-page document) |
+| RAG instructors & students | Classes use .md files; the real world uses PDF/HWP | `korag eval` turns per-engine accuracy into numbers you can show |
+
+### When you should NOT use it
+
+- **You only handle English PDFs** → docling / LlamaParse ecosystems are bigger and better proven. korag's edge is Korean documents + the inspection loop.
+- **A one-off job with a dozen documents** → just paste them into ChatGPT. No reason to stand up a pipeline.
+- **Using the built-in retriever (`HybridIndex`) in production** → it's for tests and demos. Keep your production retriever.
+
+## Install
+
+```bash
+pip install "korag[all]"        # everything: PDF, HWP, Office, Korean morphology
+pip install "korag[hwp]"        # or pick what you need: pdf, hwp, office, ko
+korag doctor                    # see which engines are ready
+```
+
+The default PDF engine (OpenDataLoader PDF) requires Java 11+. The core depends only on
+langgraph and langchain-core, so it is easy to carry into air-gapped networks.
+
+## Usage
 
 ```python
 from korag import ingest
 
 result = ingest("사업계획서.pdf")
 
-print("\n".join(result.log))     # 무슨 일이 있었는지
-print(result.report.summary())   # 검수 결과
-for chunk in result.chunks:      # RAG에 넣을 조각
-    print(chunk.text, chunk.meta)
+print("\n".join(result.log))     # what happened
+print(result.report.summary())   # inspection result
 ```
 
-실제 출력 예 (기본 엔진이 본문을 놓친 2쪽짜리 PDF):
+Actual output for a 2-page PDF whose default engine missed most of the body
+(log messages are in Korean):
 
 ```
 엔진 순서: opendataloader → pymupdf
@@ -51,7 +89,11 @@ pymupdf: [1, 2]쪽 다시 읽음 → [1, 2]쪽 교체
 청킹: 조각 4개
 ```
 
-조각은 이렇게 나옵니다. 어느 문서의 어느 장인지가 앞에 붙고, 표는 통째로 남습니다.
+Reading: engine order was opendataloader → pymupdf; inspection scored 0.00 because only
+57% of the embedded text was recovered; the failed pages were re-read and replaced;
+final score 1.00, 4 chunks.
+
+Each chunk is prefixed with where it came from, and tables stay intact:
 
 ```
 [사업계획서 > 제1장 사업 개요]
@@ -61,87 +103,90 @@ pymupdf: [1, 2]쪽 다시 읽음 → [1, 2]쪽 교체
 |영업이익|130|210|
 ```
 
-### LangChain에서
+### With LangChain
 
 ```python
 from korag.integrations import KoragLoader
 
-docs = KoragLoader("공고문.hwpx").load()   # 쓰던 벡터DB에 그대로 넣으면 됩니다
+docs = KoragLoader("공고문.hwpx").load()   # drop into the vector store you already use
 ```
 
-### 스캔본·복잡한 표: 비전 모델 붙이기
+### Scans & charts: attach a vision model
 
 ```python
 result = ingest("스캔된_공문.pdf", vision=chat_model, llm=chat_model)
+result = ingest("보고서.pdf", vision=chat_model, describe_images=True)   # numbers inside charts too
 ```
 
-- `vision`: 검수에서 떨어진 쪽만 그림으로 떠서 모델이 다시 읽습니다. 전체를 모델에 넣지 않으니 비용이 적게 듭니다.
-- `llm`: 표마다 검색용 요약문을 붙입니다. 원본 표는 그대로 둡니다.
+- `vision`: **only** pages that failed inspection are rendered as images and re-read by
+  the model. The whole document is never sent, so cost stays low.
+- `describe_images`: for pages where text parsed fine but charts/infographics exist,
+  attaches an image description (one vision call per image page = extra cost).
+- `llm`: attaches a retrieval summary to each table. The original table is kept as-is.
 
-LangChain 채팅 모델이면 어느 회사 것이든 됩니다. 모델 없이도(폐쇄망) 나머지는 전부 동작합니다.
+Any LangChain chat model works. Without any model (air-gapped), everything else still runs.
 
-### 명령줄
+### Command line
 
 ```bash
-korag parse 문서.hwpx -o 문서.md        # 마크다운으로
-korag ingest 문서.pdf -o 조각.jsonl     # 조각으로
-korag eval 평가.json                    # 파싱 정확도 재기
+korag parse 문서.hwpx -o 문서.md        # to Markdown
+korag ingest 문서.pdf -o 조각.jsonl     # to chunks
+korag eval 평가.json                    # measure parsing accuracy
 ```
 
-## 어떻게 동작하나
+## How it works
+
+korag does not write new parsers. It **picks good existing parsers, inspects their
+output, and re-reads only the broken pages with the next engine.**
 
 ```
-route → parse → inspect ─┬─ 통과 ───────────→ chunk → (표 요약) → 끝
-              ▲          └─ 문제 있는 쪽 ─→ repair ─┐
+route → parse → inspect ─┬─ pass ──────────→ chunk → (table summary) → done
+              ▲          └─ broken pages ─→ repair ─┐
               └─────────────────────────────────────┘
 ```
 
-| 단계 | 하는 일 |
+### Inspection rules (fast, no model required)
+
+| Rule | What it catches |
 |---|---|
-| route | 파일 종류를 보고 쓸 엔진 순서를 정한다 |
-| parse | 첫 엔진으로 읽는다 |
-| inspect | 쪽마다 검수한다 (아래 표) |
-| repair | 문제 있는 쪽만 다음 엔진으로 다시 읽고, 나아진 쪽만 갈아 끼운다 |
-| chunk | 한국 문서 구조에 맞춰 자른다 |
+| Missing text | Pages where <70% of the PDF's embedded text was recovered |
+| Scanned page | Pages with images only, no text |
+| Broken glyphs | `�`, `(cid:12)`, private-use-area characters |
+| Decomposed Hangul | Jamo split apart like `ㅎㅏㄴㄱㅡㄹ` |
+| Encoding damage | Mojibake like `¹®¼­` |
+| Wrong script | Korean scans read by a Chinese OCR etc., coming out mostly Hanja (found in a real document) |
+| Table misalignment | Tables whose rows have different cell counts |
 
-### 검수 항목 (모델 없이 도는 빠른 규칙)
+### Chunking rules
 
-| 항목 | 잡아내는 것 |
-|---|---|
-| 누락 | PDF 안에 든 글자와 비교해 70% 미만만 읽힌 쪽 |
-| 스캔본 | 글자 없이 그림만 있는 쪽 |
-| 깨진 글자 | `�`, `(cid:12)`, 사용자 정의 영역 글자 |
-| 자모 분리 | `ㅎㅏㄴㄱㅡㄹ`처럼 풀려 나온 한글 |
-| 인코딩 | `¹®¼­`처럼 깨진 글 |
-| 표 어긋남 | 행마다 칸 수가 다른 표 |
+- Recognizes `제N편/장/절/조` (part/chapter/section/article) as headings and cuts at
+  article boundaries. In-text citations like 「제1조에 따른」 are not mistaken for headings.
+- Breaks at Korean outline markers (`□ ■ ○ - ※ 1. 가. ①`), never mid-sentence.
+- Tables stay as one chunk; overly long ones are split by rows with the header repeated.
+  Captions like 「<표 1> …」 are attached to their table.
+- Every chunk carries a `[document > chapter > article]` path.
 
-### 청킹 규칙
+## Engines
 
-- `제N편·장·절·조`를 제목으로 인식해 조문 단위로 자릅니다. 본문 속 「제1조에 따른」은 제목으로 착각하지 않습니다.
-- `□ ■ ○ - ※ 1. 가. ①` 같은 개조식 기호에서 끊습니다. 문장 중간에서 자르지 않습니다.
-- 표는 한 조각으로 두고, 너무 길면 머리행을 반복하며 행 단위로 나눕니다. 「<표 1> …」 제목은 표에 붙입니다.
-- 조각마다 `[문서 > 장 > 조]` 경로를 붙입니다.
-
-## 엔진
-
-| 형식 | 엔진 | 라이선스 | 비고 |
+| Format | Engine | License | Notes |
 |---|---|---|---|
-| PDF | OpenDataLoader PDF | Apache-2.0 | 기본. 자바 필요 |
-| PDF | PyMuPDF4LLM | **AGPL-3.0** | 선택 설치: `pip install "korag[pymupdf]"` |
-| PDF | 비전 모델 | - | `vision=`으로 넘길 때만 |
-| HWP·HWPX | syhwp | MIT | PDF로 바꾸지 않고 원본을 읽음 |
-| DOCX·PPTX | python-docx, python-pptx | MIT | PPTX는 슬라이드 = 쪽, 발표자 노트 포함 |
+| PDF | OpenDataLoader PDF | Apache-2.0 | Default. Requires Java |
+| PDF | PyMuPDF4LLM | **AGPL-3.0** | Optional: `pip install "korag[pymupdf]"` |
+| PDF | vision model | - | Only when you pass `vision=` |
+| HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion |
+| HWPML (.hwp/.hml) | built-in adapter | - | XML files produced by law.go.kr "Save as HWP"; automatic fallback when syhwp rejects |
+| DOCX, PPTX | python-docx, python-pptx | MIT | PPTX: slide = page, speaker notes included |
 
-엔진 추가는 `parse(path, pages)` 하나만 구현하면 됩니다.
+Adding an engine means implementing a single `parse(path, pages)`:
 
 ```python
 from korag.parsers import register
-register(MyParser(), order={".pdf": 0})   # PDF에서 가장 먼저 시도
+register(MyParser(), order={".pdf": 0})   # try first for PDFs
 ```
 
-## 평가
+## Numbers, not vibes
 
-"잘 읽혔나"를 눈으로 보지 않고 숫자로 냅니다.
+"Did it parse well?" becomes a number instead of eyeballing.
 
 ```json
 [{ "file": "사업계획서.pdf",
@@ -149,35 +194,58 @@ register(MyParser(), order={".pdf": 0})   # PDF에서 가장 먼저 시도
    "same_row": [["영업이익", "210"]] }]
 ```
 
-- `expect`: 결과에 있어야 하는 문구
-- `same_row`: 표의 **같은 행**에 함께 있어야 하는 값 (표 구조가 살아 있는지 확인)
+- `expect`: phrases that must appear in the output
+- `same_row`: values that must share the **same table row** (verifies table structure survived)
 
-```bash
-korag eval 평가.json
-```
+### Real-document validation (2026-12, 8 PDFs + 13 HWP-family + 26 real questions from allganize)
 
-## 아직 안 되는 것
+| Metric | Result | Notes |
+|---|---|---|
+| Phrase recall (16 independently extracted answer phrases) | 100% | Tax guidebook, research reports, medical journal |
+| Table same-row accuracy | 100% | Including complex survey statistics tables |
+| Retrieval recall@5 (gold page in top 5) | **100%** (vision + image description + embedding hybrid) / 96.2% (vision) / 92.3% (local only) | 8 documents merged, 26 questions |
+| HWP5 / HWPX / HWPML parse success | 13/13 | Law body & appendices, 2 RFPs, 3 press releases, disclosure tables |
+| Same-document HWPX↔PDF cross-coverage (3 pairs) | 95.3–99.4% | Includes a document with 1,343 merged cells |
+| Inspection detections | **0 false positives** | Every flagged scan/breakage/wrong-script was a real problem |
 
-- HWP 표의 **합쳐진 칸**(병합 셀)은 엔진이 풀어 주지 않아 칸이 밀릴 수 있습니다.
-- HWP·DOCX·PPTX 안의 **그림 내용**은 읽지 않습니다(자리만 표시). 지금은 PDF 쪽만 비전 모델로 읽습니다.
-- HWP·DOCX는 쪽 번호가 없습니다.
-- 내장 검색기(`HybridIndex`)는 시험·데모용입니다.
+Yes, 26 questions is a small sample — it is the entire intersection of the public
+allganize RAG-Evaluation-Dataset-KO with the documents held here. The harness and the
+document URL manifest live in `tests/realdocs/`, so every number above is reproducible
+by anyone. Expanding the evaluation set is roadmap #1.
 
-## 앞으로
+## Honest limitations
 
-1. 실제 한국 문서 평가 세트 (공공 보고서, 사업계획서, IR, 규정집) 와 엔진별 점수표
-2. Upstage Document Parse, Docling 엔진 추가
-3. HWP·오피스 문서의 그림을 뽑아 비전 모델로 설명 붙이기
-4. HWPX 병합 셀 처리
-5. 질의응답 그래프(검색 → 답변 → 출처 표시) 예제
+Things you should know before you use it.
 
-## 개발
+- **Inspection is rule-based.** It catches the failure classes it knows. The "wrong script"
+  rule above exists because a real document taught us. A long tail of failure modes remains;
+  the rule set grows as it gets used.
+- **Merged cells in HWP tables** are not unmerged by the engine (syhwp), so cells can shift.
+  Measured: 95.3% cross-coverage on a document with 1,343 merged cells.
+- Numbers inside **chart images on text-bearing pages** are not read by default. Turn on
+  `describe_images=True` (extra cost).
+- **Images inside HWP/DOCX/PPTX** are not read (placeholder only). Vision currently covers PDF pages only.
+- HWP and DOCX have no page numbers.
+- The built-in retriever (`HybridIndex`) is for tests and demos.
+- On law.go.kr, **"Save as HWPX" exports less content than "Save as HWP"** (supplementary
+  provisions and appendix lists missing — a source difference, not a parser bug). For laws, prefer .hwp.
+- v0.1, one maintainer. The entire source is ~50KB though — readable in a day, Apache-2.0, fork-friendly.
+
+## Roadmap
+
+1. Expand real-document evaluation and per-engine scoreboards
+2. Add Upstage Document Parse and Docling engines
+3. Extract images from HWP/Office documents and describe them with vision
+4. HWPX merged-cell handling
+5. A question-answering graph example (retrieve → answer → cite sources)
+
+## Development
 
 ```bash
 pip install -e ".[dev]" pymupdf4llm
 pytest
 ```
 
-## 라이선스
+## License
 
 Apache-2.0

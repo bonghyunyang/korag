@@ -18,6 +18,19 @@ def test_hwpx_tables_and_articles(sample_hwpx):
     assert table.meta["heading_path"] == ["제2조(정의)"]
 
 
+def test_hwpml_disguised_as_hwp_falls_back(sample_hwpml):
+    """법령정보센터의 'HWP 저장'은 XML(HWPML)이라 syhwp가 거부 → hwpml 엔진이 받는다."""
+    res = ingest(sample_hwpml)
+    assert res.doc.engine == "hwpml" and res.report.ok, res.report.summary()
+    md = res.doc.markdown()
+    assert "제1조(목적)" in md and "별표:" in md and "끝." in md
+    table = [b for b in res.doc.blocks if b.kind == "table"][0]
+    rows = [r for r in table.text.splitlines() if "---" not in r]
+    assert rows[0].count("구분") == 2  # 병합 셀은 값을 반복해 채운다
+    assert "| 과태료 | 1차 | 300만원 |" in table.text
+    assert [c.meta["heading_path"] for c in res.chunks][0] == ["제1조(목적)"]
+
+
 def test_pdf_missing_text_is_repaired_by_next_engine(sample_pdf):
     """기본 엔진이 본문을 놓치면 검수에서 걸리고, 다음 엔진이 그 쪽만 다시 읽는다."""
     if not (OpenDataLoaderParser().available() and PyMuPDFParser().available()):

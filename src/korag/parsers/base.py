@@ -29,8 +29,9 @@ _REGISTRY: dict[str, Parser] = {}
 # 확장자별 기본 시도 순서. 앞 엔진이 검수에서 떨어지면 다음 엔진이 고친다.
 DEFAULT_ORDER: dict[str, list[str]] = {
     ".pdf": ["opendataloader", "pymupdf", "vision"],
-    ".hwp": ["syhwp"],
+    ".hwp": ["syhwp", "hwpml"],  # 법령정보센터 등의 "HWP 저장"은 사실 XML(HWPML)이라 syhwp가 거부한다
     ".hwpx": ["syhwp"],
+    ".hml": ["hwpml"],
     ".docx": ["docx"],
     ".pptx": ["pptx"],
     ".md": ["text"],

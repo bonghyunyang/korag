@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "korag"
 version = "0.1.0"
-description = "한국 문서(HWP·HWPX·PDF·PPTX·DOCX)를 RAG에 바로 쓸 수 있게 읽고, 검수하고, 잘라 주는 LangGraph 기반 파이프라인"
+description = "Parsing & inspection layer for Korean-document RAG: reads HWP/HWPX/PDF/PPTX/DOCX, verifies the parse page by page, repairs broken pages, and chunks along Korean document structure (LangGraph-based)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
