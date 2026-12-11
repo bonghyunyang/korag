@@ -178,6 +178,11 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - **실질문 26개 최종**: BM25만 recall@5 92.3% → 비전으로 96.2% → 그림설명+Gemini 임베딩 하이브리드 **100% (26/26)**, recall@1 84.6%.
   교훈: 이미지 설명 조각이 늘면 BM25 단독 recall@1은 오히려 흔들림(80.8→76.9) — 좋은 임베딩과 섞어야 회복(84.6)
 - **PyPI 점검**: 이름 `korag` 사용 가능(404) · build/twine 모두 PASSED · 휠에 패키지+LICENSE만 포함(깨끗) · 새 venv 설치 스모크 통과
+- **혼합·손상 파일 퍼즈 커버(E7)**: 정상5형식+손상(.docx/.pdf/.hwpx 위조)+미지원(.xlsx/.jpg)+빈 파일을 씨드 셔플 배치로 —
+  정상은 전부 조각, 손상·미지원은 전부 NoEngineError, 조용한 통과 0. 미지원 확장자 거부 메시지 실측 확인
+- **DOCX·PPTX 실문서 범위 편입 준비**: download.py를 형식별 매직 검증으로 일반화(PK/OLE/XML), run_hwp.py를 폴더 인자형으로 일반화
+  (`run_hwp.py office`). 단, 공개 한국어 DOCX/PPTX는 안정 URL이 사실상 없음(공공기관은 HWP·PDF만 공개 — 이 희소성이 곱 korag의 시장 논거).
+  검색엔진 3종 차단·HF 부재 확인(12-11) → HWP 2차처럼 사용자 실파일 방식(realdocs_cache/office/ + SOURCES.md)으로 진행
 
 ## 11. 참고 링크
 

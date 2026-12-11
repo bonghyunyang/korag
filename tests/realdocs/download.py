@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""manifest.json의 실문서를 realdocs_cache/로 내려받는다. 실행: python tests/realdocs/download.py"""
+"""manifest.json의 실문서를 realdocs_cache/로 내려받는다. 실행: python tests/realdocs/download.py
+형식별 매직으로 검증하므로 PDF 외에 docx·pptx·hwpx URL도 manifest에 추가할 수 있다."""
 import json
 import ssl
 import sys
@@ -9,6 +10,11 @@ from pathlib import Path
 HERE = Path(__file__).parent
 CACHE = HERE.parent.parent / "realdocs_cache"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) korag-eval/0.1"}
+
+
+# 확장자별 파일 시그니처 — HTML 에러 페이지가 문서인 척 저장되는 것을 막는다
+MAGIC = {".pdf": [b"%PDF"], ".docx": [b"PK\x03\x04"], ".pptx": [b"PK\x03\x04"],
+         ".hwpx": [b"PK\x03\x04"], ".hwp": [b"\xd0\xcf\x11\xe0", b"<?xml"], ".hml": [b"<?xml"]}
 
 
 def fetch(url: str, dest: Path) -> str:
@@ -21,11 +27,12 @@ def fetch(url: str, dest: Path) -> str:
             data = r.read()
     except ssl.SSLError:
         ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE  # 평가용 공공 PDF 한정. 내용은 받아서 직접 검증한다
+        ctx.verify_mode = ssl.CERT_NONE  # 평가용 공공문서 한정. 내용은 받아서 직접 검증한다
         with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
             data = r.read()
-    if not data.startswith(b"%PDF") and b"%PDF" not in data[:1024]:
-        return f"PDF 아님 ({len(data)}B, 시작: {data[:40]!r})"
+    sigs = MAGIC.get(dest.suffix.lower(), [b""])
+    if not any(s in data[:1024] for s in sigs):
+        return f"형식 불일치 ({len(data)}B, 시작: {data[:40]!r})"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     return f"OK {len(data) / 1024:.0f}KB"

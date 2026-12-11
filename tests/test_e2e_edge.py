@@ -6,6 +6,8 @@
   E4  모든 엔진 실패 → NoEngineError에 엔진별 사유
   E5  벡터 검색 결합 시 BM25가 놓친 질문(연↔1년)을 회수하는지
   E6  아주 긴 표 → 머리행 반복 분할 후에도 행 데이터 보존
+  E7  랜덤 순서 혼합 배치(정상 5형식 + 손상 + 미지원 + 빈 파일) → 결과가 순서와 무관하고,
+      정상은 조각·손상은 명확한 에러 — 조용한 쓰레기 통과가 없다
 """
 
 import pytest
@@ -106,3 +108,57 @@ def test_e6_long_table_split_preserves_rows():
     joined = "\n".join(t.text for t in tables)
     for i in range(1, 25):
         assert f"|{i}월|" in joined, f"{i}월 행이 사라졌다"
+
+
+def test_e7_random_mixed_batch_fuzz(sample_pdf, sample_hwpx, tmp_path):
+    """폴더에 섞여 들어오는 현실: 정상·손상·미지원·빈 파일을 무작위 순서로 처리해도
+    결과가 결정적이고, 쓰레기가 조용히 통과하는 일이 없다."""
+    import random
+
+    pytest.importorskip("syhwp")
+    docx = pytest.importorskip("docx")
+    pptx = pytest.importorskip("pptx")
+
+    d = docx.Document()
+    d.add_heading("보안 지침", level=1)
+    d.add_paragraph("□ 비밀번호는 분기마다 변경한다.")
+    d.save(tmp_path / "지침.docx")
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    slide.shapes.title.text = "월간 보고"
+    slide.notes_slide.notes_text_frame.text = "매출은 전월 대비 5% 늘었다."
+    prs.save(tmp_path / "보고.pptx")
+    (tmp_path / "공지.md").write_text("# 공지\n\n주차장은 이번 주 폐쇄된다.", encoding="utf-8")
+    (tmp_path / "메모.txt").write_text("회의는 금요일 3시로 옮긴다.", encoding="utf-8")
+    (tmp_path / "빈문서.md").write_text("", encoding="utf-8")
+    for name, data in [("깨진.docx", b"PK garbage"), ("깨진.pdf", b"%PDF- truncated"),
+                       ("깨진.hwpx", b"not hwpx"), ("표.xlsx", b"dummy"), ("사진.jpg", b"\xff\xd8")]:
+        (tmp_path / name).write_bytes(data)
+
+    valid = [sample_pdf, sample_hwpx, tmp_path / "지침.docx", tmp_path / "보고.pptx",
+             tmp_path / "공지.md", tmp_path / "메모.txt"]
+    broken = [tmp_path / "깨진.docx", tmp_path / "깨진.pdf", tmp_path / "깨진.hwpx",
+              tmp_path / "표.xlsx", tmp_path / "사진.jpg"]
+    batch = valid + broken + [tmp_path / "빈문서.md"]
+    random.Random(42).shuffle(batch)
+
+    chunks, errors, empties = [], {}, []
+    for f in batch:
+        try:
+            r = ingest(f)
+            (chunks.extend(r.chunks) if r.chunks else empties.append(f.name))
+        except NoEngineError as e:
+            errors[f.name] = str(e)
+
+    # 정상 파일은 전부 조각이 나왔다 (6개 형식, 순서 무관)
+    assert {c.meta["source"] for c in chunks} == {str(f) for f in valid}
+    # 손상·미지원은 전부 명확한 에러 — 조용한 통과 없음
+    assert set(errors) == {f.name for f in broken}
+    assert "엔진이 없습니다" in errors["표.xlsx"] and "엔진이 없습니다" in errors["사진.jpg"]
+    assert "모든 엔진이 실패" in errors["깨진.docx"]
+    # 빈 파일은 죽지 않고 빈 결과
+    assert empties == ["빈문서.md"]
+    # 살아남은 조각은 한 인덱스에서 형식 교차 검색이 된다
+    index = HybridIndex(chunks)
+    top, _ = index.search("주차장 폐쇄", k=1)[0]
+    assert "주차장" in top.text
