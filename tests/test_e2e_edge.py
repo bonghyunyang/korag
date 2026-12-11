@@ -8,7 +8,11 @@
   E6  아주 긴 표 → 머리행 반복 분할 후에도 행 데이터 보존
   E7  랜덤 순서 혼합 배치(정상 5형식 + 손상 + 미지원 + 빈 파일) → 결과가 순서와 무관하고,
       정상은 조각·손상은 명확한 에러 — 조용한 쓰레기 통과가 없다
+  E8  대량 처리 ingest_many: 폴더 통째로 — 한 파일 실패가 전체를 안 멈추고,
+      실패·건너뜀이 요약에 전부 남는다
 """
+
+from pathlib import Path
 
 import pytest
 
@@ -162,3 +166,40 @@ def test_e7_random_mixed_batch_fuzz(sample_pdf, sample_hwpx, tmp_path):
     index = HybridIndex(chunks)
     top, _ = index.search("주차장 폐쇄", k=1)[0]
     assert "주차장" in top.text
+
+
+def test_e8_ingest_many_directory(tmp_path):
+    """폴더 통째 대량 처리: 실패 격리 + 요약 보고 + 하위 폴더 재귀."""
+    from korag import ingest_many
+
+    docx = pytest.importorskip("docx")
+
+    d = docx.Document()
+    d.add_heading("보안 지침", level=1)
+    d.add_paragraph("□ 비밀번호는 분기마다 변경한다.")
+    d.save(tmp_path / "지침.docx")
+    (tmp_path / "공지.md").write_text("# 공지\n\n주차장은 이번 주 폐쇄된다.", encoding="utf-8")
+    (tmp_path / "하위").mkdir()
+    (tmp_path / "하위" / "메모.txt").write_text("회의는 금요일 3시로 옮긴다.", encoding="utf-8")
+    (tmp_path / "빈문서.md").write_text("", encoding="utf-8")
+    (tmp_path / "깨진.docx").write_bytes(b"PK garbage")
+    (tmp_path / "사진.jpg").write_bytes(b"\xff\xd8")
+
+    batch = ingest_many(tmp_path)
+
+    # 읽힌 건 4개(빈 문서 포함, 하위 폴더 재귀), 실패 1, 건너뜀 1 — 아무것도 조용히 사라지지 않는다
+    assert len(batch.results) == 4
+    assert [(Path(p).name, type(e).__name__) for p, e in batch.failures] == [("깨진.docx", "NoEngineError")]
+    assert [Path(p).name for p in batch.skipped] == ["사진.jpg"]
+    s = batch.summary()
+    # 빈 문서는 "읽힌 내용 없음" 경고로 잡힌다 — 통과 3 · 경고 1
+    assert "통과 3" in s and "경고 1" in s and "실패 1" in s and "건너뜀 1" in s
+    assert "깨진.docx" in s and "빈문서.md" in s
+    # 합쳐진 조각은 바로 검색 가능
+    top, _ = HybridIndex(batch.chunks).search("비밀번호 변경", k=1)[0]
+    assert "분기마다" in top.text
+
+    # 명시 목록 모드: 지원 외 파일도 건너뛰지 않고 실패로 기록된다
+    batch2 = ingest_many([tmp_path / "사진.jpg"])
+    assert not batch2.results and len(batch2.failures) == 1 and not batch2.skipped
+

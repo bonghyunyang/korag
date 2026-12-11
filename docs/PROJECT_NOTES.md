@@ -180,6 +180,9 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - **PyPI 점검**: 이름 `korag` 사용 가능(404) · build/twine 모두 PASSED · 휠에 패키지+LICENSE만 포함(깨끗) · 새 venv 설치 스모크 통과
 - **혼합·손상 파일 퍼즈 커버(E7)**: 정상5형식+손상(.docx/.pdf/.hwpx 위조)+미지원(.xlsx/.jpg)+빈 파일을 씨드 셔플 배치로 —
   정상은 전부 조각, 손상·미지원은 전부 NoEngineError, 조용한 통과 0. 미지원 확장자 거부 메시지 실측 확인
+- **ingest_many 추가**: "디렉터리 API 없음" 결정을 뒤집음 — 대량처리에서 사용자가 직접 루프를 짜면 `except: continue`로
+  문서를 조용히 버리는 패턴이 필연적(제품 테제 위반). 폴더 재귀·실패 격리·summary 보고·그래프 1회 재사용. 병렬화는
+  일부러 미포함(pymupdf 스레드 안전성 미검증 — 필요하면 프로세스 단위 샤딩이 정석). 테스트 E8
 - **DOCX·PPTX 실문서 범위 편입 준비**: download.py를 형식별 매직 검증으로 일반화(PK/OLE/XML), run_hwp.py를 폴더 인자형으로 일반화
   (`run_hwp.py office`). 단, 공개 한국어 DOCX/PPTX는 안정 URL이 사실상 없음(공공기관은 HWP·PDF만 공개 — 이 희소성이 곱 korag의 시장 논거).
   검색엔진 3종 차단·HF 부재 확인(12-11) → HWP 2차처럼 사용자 실파일 방식(realdocs_cache/office/ + SOURCES.md)으로 진행

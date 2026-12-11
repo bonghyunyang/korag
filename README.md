@@ -114,6 +114,23 @@ from korag.integrations import KoragLoader
 docs = KoragLoader("공고문.hwpx").load()   # drop into the vector store you already use
 ```
 
+### Bulk: whole folders
+
+```python
+from korag import ingest_many
+
+batch = ingest_many("규정폴더/")        # subfolders included; the graph is built once and reused
+print(batch.summary())
+# 문서 120개: 통과 112 · 경고 6 · 실패 2 · 건너뜀 3(지원 외 형식)
+#   실패 계약서.pdf: NoEngineError: ...
+vector_store.add(batch.chunks)            # all chunks, ready to index
+```
+
+One file's failure never stops the batch, and every failure, warning and skipped file
+lands in `summary()` — the no-silent-failure rule, applied at scale. Hand-rolled loops
+tend to end up as `except: continue`, which silently drops documents; this is the
+alternative that doesn't.
+
 ### Scans & charts: attach a vision model
 
 ```python

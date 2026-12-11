@@ -45,6 +45,8 @@ result = ingest("보고서.pdf", vision=chat_model, describe_images=True)  # 차
 ```
 
 LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
+폴더 통째로는 `ingest_many("폴더/")` — 한 파일 실패가 전체를 안 멈추고,
+실패·경고·건너뜀이 `summary()`에 전부 남습니다 (조용한 누락 0 원칙의 대량판).
 
 ## 실측 숫자 (2026-12)
 

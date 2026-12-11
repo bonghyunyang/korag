@@ -12,7 +12,7 @@ from __future__ import annotations
 import operator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Iterable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -212,3 +212,59 @@ def ingest(path: str | Path, **options: Any) -> IngestResult:
     """파일 하나를 읽고 → 검수하고 → 고치고 → 잘라서 돌려준다."""
     out = build_ingest_graph(**options).invoke({"path": str(path), "log": []})
     return IngestResult(doc=out["doc"], report=out["report"], chunks=out["chunks"], log=out["log"])
+
+
+@dataclass
+class BatchResult:
+    """대량 수집 결과. 실패를 조용히 버리지 않는 게 요점이다."""
+
+    results: list[IngestResult]              # 읽힌 문서 (경고 포함 — report.ok로 구분)
+    failures: list[tuple[str, Exception]]    # (경로, 예외) — 문서 단위로 격리된 실패
+    skipped: list[str] = field(default_factory=list)  # 폴더 모드에서 지원 외 확장자
+
+    @property
+    def chunks(self) -> list[Chunk]:
+        """전체 조각 — 그대로 인덱스·벡터DB에 넣으면 된다."""
+        return [c for r in self.results for c in r.chunks]
+
+    def summary(self) -> str:
+        ok = sum(1 for r in self.results if r.report.ok)
+        warned = len(self.results) - ok
+        head = f"문서 {len(self.results) + len(self.failures)}개: 통과 {ok} · 경고 {warned} · 실패 {len(self.failures)}"
+        if self.skipped:
+            head += f" · 건너뜀 {len(self.skipped)}(지원 외 형식)"
+        lines = [head]
+        lines += [f"  실패 {p}: {type(e).__name__}: {e}" for p, e in self.failures]
+        lines += [f"  경고 {r.doc.source}: {r.report.summary()}" for r in self.results if not r.report.ok]
+        return "\n".join(lines)
+
+
+def ingest_many(src: str | Path | Iterable[str | Path], **options: Any) -> BatchResult:
+    """폴더(하위 폴더 포함)나 경로 목록을 전부 수집한다.
+
+    한 파일의 실패가 전체를 멈추지 않고, 실패·경고가 요약(summary)에 모인다.
+    폴더 모드에서는 지원 외 확장자를 건너뛰고(skipped에 기록), 경로를 직접 준 목록에서는
+    전부 시도해 안 읽히면 failures에 남는다. 그래프는 한 번만 만들어 재사용한다.
+    """
+    from .parsers.base import DEFAULT_ORDER
+
+    skipped: list[str] = []
+    if isinstance(src, (str, Path)) and Path(src).is_dir():
+        paths = []
+        for p in sorted(Path(src).rglob("*")):
+            if p.is_file():
+                (paths if p.suffix.lower() in DEFAULT_ORDER else skipped).append(p)
+        skipped = [str(p) for p in skipped]
+    else:
+        paths = [Path(p) for p in src]  # type: ignore[union-attr]
+
+    graph = build_ingest_graph(**options)
+    results: list[IngestResult] = []
+    failures: list[tuple[str, Exception]] = []
+    for p in paths:
+        try:
+            out = graph.invoke({"path": str(p), "log": []})
+            results.append(IngestResult(doc=out["doc"], report=out["report"], chunks=out["chunks"], log=out["log"]))
+        except Exception as e:  # 파일 단위 격리 — 무엇이 왜 실패했는지는 반드시 남는다
+            failures.append((str(p), e))
+    return BatchResult(results, failures, skipped)
