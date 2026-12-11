@@ -1,0 +1,64 @@
+name: real documents weekly
+
+# 실문서(공개 PDF 8종)를 manifest URL에서 매주 새로 내려받아
+# 파싱 → 검수 → 청킹 → 검색 recall을 다시 잰다.
+# 문서 파일은 저장소에 없다(저작권). URL 목록만 tests/realdocs/manifest.json에 있다.
+# 기준: 로컬 전용(비전 없음) recall@5 24/26 = 92.3% → 게이트 90%.
+
+on:
+  schedule:
+    - cron: "0 0 * * 1"   # 매주 월요일 09:00 KST
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/realdocs.yml"
+      - "tests/realdocs/**"
+      - "src/korag/**"
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -e ".[all]" pymupdf4llm
+
+      - name: 실문서 다운로드 (URL 썩음도 여기서 드러난다)
+        run: python tests/realdocs/download.py
+
+      - name: 전체 ingest (기본 체인, 비전 없음)
+        run: python tests/realdocs/run_ingest.py
+
+      - name: 게이트 1 — 파싱 예외 0건
+        run: >
+          python -c "import json;
+          rows = json.load(open('realdocs_cache/_results/summary.json', encoding='utf-8'));
+          errs = [r['id'] for r in rows if 'error' in r];
+          print('예외:', errs or '없음');
+          raise SystemExit(1 if errs else 0)"
+
+      - name: 게이트 2 — 검색 recall@5 ≥ 90%, 질문 ≥ 20개
+        run: python tests/realdocs/bench_qa.py --min-recall5 0.90 --min-cases 20
+
+      - name: (참고용) Gemini 임베딩 하이브리드 — 시크릿 있을 때만, 실패해도 통과
+        if: ${{ secrets.GOOGLE_API_KEY != '' }}
+        continue-on-error: true
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: python tests/realdocs/bench_qa.py --embed
+
+      - name: 결과 요약 보존 (통계만 — 추출 본문은 올리지 않는다)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realdocs-summary
+          path: realdocs_cache/_results/summary.json

@@ -1,0 +1,23 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4   # PDF 기본 엔진(opendataloader)용
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -e ".[dev]" pymupdf4llm
+      - run: pytest -q

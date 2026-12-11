@@ -2,6 +2,9 @@
 
 > 한국어 요약: [README.ko.md](README.ko.md)
 
+[![tests](https://github.com/bonghyunyang/korag/actions/workflows/ci.yml/badge.svg)](https://github.com/bonghyunyang/korag/actions/workflows/ci.yml)
+[![real documents weekly](https://github.com/bonghyunyang/korag/actions/workflows/realdocs.yml/badge.svg)](https://github.com/bonghyunyang/korag/actions/workflows/realdocs.yml)
+
 **When your RAG gives wrong answers, the real cause is usually the input.** korag is a
 **parsing & inspection layer** for Korean documents: it checks page by page whether a
 document was actually read correctly before it enters your AI, re-reads broken pages
@@ -212,6 +215,10 @@ Yes, 26 questions is a small sample — it is the entire intersection of the pub
 allganize RAG-Evaluation-Dataset-KO with the documents held here. The harness and the
 document URL manifest live in `tests/realdocs/`, so every number above is reproducible
 by anyone. Expanding the evaluation set is roadmap #1.
+
+These numbers are not a one-off: **CI re-downloads the documents and re-measures weekly**
+(`.github/workflows/realdocs.yml`). The badge at the top goes red if parsing throws,
+the corpus shrinks, or local-only recall@5 drops below 90%.
 
 ## Honest limitations
 

@@ -2,7 +2,8 @@
 """실문서 + 실질문(allganize 300문항 중 보유 문서분) 검색 벤치마크.
 
 지표: 정답 쪽 적중률 — top-k 조각 중 (정답 문서, 정답 쪽)을 포함한 조각이 있는가.
-실행: python tests/realdocs/bench_qa.py
+실행: python tests/realdocs/bench_qa.py [--embed] [--min-recall5 0.9] [--min-cases 20]
+_qa.csv가 없으면 manifest.json의 qa_source(허깅페이스, MIT)에서 내려받는다.
 """
 import csv
 import io
@@ -35,11 +36,24 @@ def load_chunks():
     return chunks, have
 
 
+def _opt(argv, name, default=None, cast=float):
+    return cast(argv[argv.index(name) + 1]) if name in argv else default
+
+
 def main() -> None:
     import sys
 
     chunks, have = load_chunks()
-    qa = list(csv.DictReader(io.StringIO((CACHE / "_qa.csv").read_text(encoding="utf-8-sig"))))
+    qa_file = CACHE / "_qa.csv"
+    if not qa_file.exists():
+        import urllib.request
+
+        url = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["qa_source"]
+        print(f"_qa.csv 없음 → 내려받기: {url}")
+        qa_file.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as r:
+            qa_file.write_bytes(r.read())
+    qa = list(csv.DictReader(io.StringIO(qa_file.read_text(encoding="utf-8-sig"))))
     cases = [r for r in qa if r["target_file_name"] in have]
     print(f"코퍼스: 문서 {len(have)}개, 조각 {len(chunks)}개 / 질문 {len(cases)}개 (전체 300 중)")
 
@@ -92,6 +106,14 @@ def main() -> None:
     print(f"\n== 놓친 질문 {len(misses)}개 ==")
     for m in misses:
         print(" ", m)
+
+    # CI 게이트: 코퍼스가 쪼그라들거나 recall이 떨어지면 실패시킨다
+    min_cases = _opt(sys.argv, "--min-cases", cast=int)
+    min_r5 = _opt(sys.argv, "--min-recall5")
+    if min_cases is not None and n < min_cases:
+        sys.exit(f"게이트 실패: 질문 {n}개 < 최소 {min_cases}개 (문서 다운로드 누락 의심)")
+    if min_r5 is not None and hit[5] / n < min_r5:
+        sys.exit(f"게이트 실패: recall@5 {hit[5] / n:.1%} < 기준 {min_r5:.0%}")
 
 
 if __name__ == "__main__":
