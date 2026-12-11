@@ -72,7 +72,7 @@ def test_e4_all_engines_fail_reports_each(tmp_path):
 
 def test_e5_vector_fusion_recovers_bm25_miss():
     """BM25가 놓친 '병가(연 60일)' 질문을 벡터가 회수하는지 — 가짜 임베딩으로 메커니즘만 검증."""
-    from tests.test_e2e_scenarios import REGULATIONS
+    from test_e2e_scenarios import REGULATIONS  # 같은 디렉터리 형제 모듈 (CI에서는 tests. 접두 불가)
 
     doc = ParsedDoc("복무규정.hwpx", "t", [Block("text", REGULATIONS)])
     chunks = chunk(doc, min_chars=0)
