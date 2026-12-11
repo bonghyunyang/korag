@@ -217,28 +217,38 @@ def test_s5_hwpx_regulation_to_search(sample_hwpx):
 def test_s6_multi_format_batch_into_one_index(sample_pdf, sample_hwpx, tmp_path):
     pytest.importorskip("syhwp")
     docx = pytest.importorskip("docx")
+    pptx = pytest.importorskip("pptx")
 
     d = docx.Document()
     d.add_heading("출장 규정", level=1)
     d.add_paragraph("□ 출장비는 사전에 결재를 받아야 지급한다.")
     d.save(tmp_path / "출장규정.docx")
 
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    slide.shapes.title.text = "보안 교육"
+    slide.notes_slide.notes_text_frame.text = "비밀번호는 분기마다 변경한다."
+    prs.save(tmp_path / "교육.pptx")
+
     (tmp_path / "안내.md").write_text("# 휴가 안내\n\n연차 휴가는 입사 1년 후 15일이 생긴다.", encoding="utf-8")
 
-    files = [sample_pdf, sample_hwpx, tmp_path / "출장규정.docx", tmp_path / "안내.md"]
+    files = [sample_pdf, sample_hwpx, tmp_path / "출장규정.docx",
+             tmp_path / "교육.pptx", tmp_path / "안내.md"]
     all_chunks = []
     for f in files:
         r = ingest(f, engines=[get("pymupdf")] if str(f).endswith(".pdf") else None)
         all_chunks.extend(r.chunks)
 
     sources = {c.meta["source"] for c in all_chunks}
-    assert len(sources) == 4
+    assert len(sources) == 5
 
     index = HybridIndex(all_chunks)
     top, _ = index.search("출장비 지급 조건", k=1)[0]
     assert "출장비" in top.text
     top, _ = index.search("2026년 영업이익 전망", k=1)[0]
     assert "210" in top.text
+    top, _ = index.search("비밀번호 변경 주기", k=1)[0]
+    assert "분기마다" in top.text  # PPTX 발표자 노트까지 검색된다
 
 
 # ---------- S7 CLI ----------
