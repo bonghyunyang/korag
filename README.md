@@ -1,6 +1,6 @@
 # korag
 
-> 한국어 요약: [README.ko.md](README.ko.md)
+> 한국어 요약: [README.ko.md](https://github.com/bonghyunyang/korag/blob/main/README.ko.md)
 
 [![tests](https://github.com/bonghyunyang/korag/actions/workflows/ci.yml/badge.svg)](https://github.com/bonghyunyang/korag/actions/workflows/ci.yml)
 [![real documents weekly](https://github.com/bonghyunyang/korag/actions/workflows/realdocs.yml/badge.svg)](https://github.com/bonghyunyang/korag/actions/workflows/realdocs.yml)
