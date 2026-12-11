@@ -20,6 +20,8 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,10 +52,8 @@ jobs:
         run: python tests/realdocs/bench_qa.py --min-recall5 0.90 --min-cases 20
 
       - name: (참고용) Gemini 임베딩 하이브리드 — 시크릿 있을 때만, 실패해도 통과
-        if: ${{ secrets.GOOGLE_API_KEY != '' }}
+        if: ${{ env.GOOGLE_API_KEY != '' }}
         continue-on-error: true
-        env:
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: python tests/realdocs/bench_qa.py --embed
 
       - name: 결과 요약 보존 (통계만 — 추출 본문은 올리지 않는다)
