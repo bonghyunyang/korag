@@ -10,6 +10,9 @@ name: self-improve daily
 # PyPI 배포는 사람이 한다 (여기서 버전을 올리지 않는다).
 #
 # 필요한 시크릿: ANTHROPIC_API_KEY 또는 CLAUDE_CODE_OAUTH_TOKEN (없으면 2단계를 건너뛰고 기록만 남긴다)
+# 러너: 정책브리핑·통계청은 해외 IP를 끊는다(GitHub 호스티드 러너에서 RemoteDisconnected 실측).
+#   국내 IP의 셀프호스티드 러너를 달고 저장소 변수 SELF_IMPROVE_RUNNER에 라벨을 JSON으로 넣는다.
+#   예: ["self-hosted", "korea"]  (비어 있으면 ubuntu-latest — 출처가 막혀 찾기 단계에서 실패한다)
 
 on:
   schedule:
@@ -31,8 +34,11 @@ concurrency:
 
 jobs:
   loop:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.SELF_IMPROVE_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
     env:
       HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
     steps:

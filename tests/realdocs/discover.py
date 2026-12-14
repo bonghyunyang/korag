@@ -245,13 +245,20 @@ def discover(n: int, seed: int) -> int:
     rng = random.Random(seed)
     web = Web(MAX_REQUESTS)
     cands: list[dict] = list(extra_sources())
+    failed = []
     for fn, posts in ((korea_kr, 12), (kostat, 8)):
         try:
             cands += fn(web, rng, posts)
         except Exception as e:  # 출처 하나가 막혀도 나머지로 계속
+            failed.append(fn.__name__)
             print(f"[출처 실패] {fn.__name__}: {type(e).__name__}: {e}")
     chosen = pick(cands, n, seen_urls(), rng)
     print(f"후보 {len(cands)}개 중 새 문서 {len(chosen)}개 선택")
+    if not chosen:
+        # 조용히 '0건 처리'로 통과하지 않는다. 정책브리핑·통계청은 해외 IP(GitHub 호스티드 러너)를 끊는다
+        print(f"새 문서를 하나도 못 골랐다 (실패한 출처: {', '.join(failed) or '없음'}). "
+              "국내 IP에서 돌고 있는지 확인할 것")
+        return 1
 
     day = dt.date.today().isoformat()
     folder = CACHE / "discovered" / day
@@ -275,7 +282,7 @@ def discover(n: int, seed: int) -> int:
 
     # 다운로드 실패·크기 초과는 korag가 고칠 일이 아니다 → 고칠 거리에서 뺀다
     findings = write_reports([r for r in rows if r["status"] not in ("download", "skipped")], f"새 문서 처리 결과 ({day})")
-    with LOG.open("a", encoding="utf-8") as f:
+    with LOG.open("a", encoding="utf-8", newline="\n") as f:
         for r in rows:
             keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error")}
             f.write(json.dumps({k: v for k, v in keep.items() if v not in (None, [])}, ensure_ascii=False) + "\n")
