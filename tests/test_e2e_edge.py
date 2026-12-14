@@ -136,13 +136,13 @@ def test_e7_random_mixed_batch_fuzz(sample_pdf, sample_hwpx, tmp_path):
     (tmp_path / "메모.txt").write_text("회의는 금요일 3시로 옮긴다.", encoding="utf-8")
     (tmp_path / "빈문서.md").write_text("", encoding="utf-8")
     for name, data in [("깨진.docx", b"PK garbage"), ("깨진.pdf", b"%PDF- truncated"),
-                       ("깨진.hwpx", b"not hwpx"), ("표.xlsx", b"dummy"), ("사진.jpg", b"\xff\xd8")]:
+                       ("깨진.hwpx", b"not hwpx"), ("깨진.xlsx", b"dummy"), ("사진.jpg", b"\xff\xd8")]:
         (tmp_path / name).write_bytes(data)
 
     valid = [sample_pdf, sample_hwpx, tmp_path / "지침.docx", tmp_path / "보고.pptx",
              tmp_path / "공지.md", tmp_path / "메모.txt"]
     broken = [tmp_path / "깨진.docx", tmp_path / "깨진.pdf", tmp_path / "깨진.hwpx",
-              tmp_path / "표.xlsx", tmp_path / "사진.jpg"]
+              tmp_path / "깨진.xlsx", tmp_path / "사진.jpg"]
     batch = valid + broken + [tmp_path / "빈문서.md"]
     random.Random(42).shuffle(batch)
 
@@ -158,8 +158,8 @@ def test_e7_random_mixed_batch_fuzz(sample_pdf, sample_hwpx, tmp_path):
     assert {c.meta["source"] for c in chunks} == {str(f) for f in valid}
     # 손상·미지원은 전부 명확한 에러 — 조용한 통과 없음
     assert set(errors) == {f.name for f in broken}
-    assert "엔진이 없습니다" in errors["표.xlsx"] and "엔진이 없습니다" in errors["사진.jpg"]
-    assert "모든 엔진이 실패" in errors["깨진.docx"]
+    assert "엔진이 없습니다" in errors["사진.jpg"]
+    assert "모든 엔진이 실패" in errors["깨진.docx"] and "모든 엔진이 실패" in errors["깨진.xlsx"]
     # 빈 파일은 죽지 않고 빈 결과
     assert empties == ["빈문서.md"]
     # 살아남은 조각은 한 인덱스에서 형식 교차 검색이 된다

@@ -62,7 +62,7 @@
 | 단계 | 상태 | 파일 |
 |---|---|---|
 | 1 자동 분류 | 됨 | `parsers/base.py`, `graph.py` |
-| 2 엔진 | PDF 3종, HWP·HWPX, DOCX, PPTX, MD | `parsers/` |
+| 2 엔진 | PDF 3종, HWP·HWPX, DOCX, PPTX, XLSX·XLS, MD | `parsers/` |
 | 3 검수·재시도 | 됨 (6가지 규칙) | `quality.py`, `graph.py` |
 | 4 표·그림 | 표 요약만 됨. 그림은 PDF 쪽 전체를 비전으로 읽을 때만 | `enrich.py` |
 | 5 청킹 | 됨 | `chunking.py` |
@@ -186,6 +186,20 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - **DOCX·PPTX 실문서 범위 편입 준비**: download.py를 형식별 매직 검증으로 일반화(PK/OLE/XML), run_hwp.py를 폴더 인자형으로 일반화
   (`run_hwp.py office`). 단, 공개 한국어 DOCX/PPTX는 안정 URL이 사실상 없음(공공기관은 HWP·PDF만 공개 — 이 희소성이 곱 korag의 시장 논거).
   검색엔진 3종 차단·HF 부재 확인(12-11) → HWP 2차처럼 사용자 실파일 방식(realdocs_cache/office/ + SOURCES.md)으로 진행
+
+### 매일 자가개선 루프 (12-14)
+
+- **엑셀 지원**: `parsers/office.py`에 XLSX(openpyxl)·XLS(xlrd) 어댑터. 시트=쪽, 병합셀 값 채움, 표 위아래 한 줄짜리(제목·단위·주석)는 글,
+  통계표의 빈 행 간격은 표를 끊지 않고 버림, 묶음 첫 행에만 있는 행 이름은 아래로 채움. 통계청 실파일(사망원인 통계표 xlsx, 인구주택총조사 xls)로 확인
+- **매주 고정 코퍼스 재측정은 처음 보는 문서를 만나지 못한다** → `self-improve.yml`(매일 03:00 KST) 추가.
+  `tests/realdocs/discover.py`가 정책브리핑·통계청 보도자료(통계청 게시판 7개)와 `sources.json`에서 처음 보는 첨부를 형식이 섞이게 골라
+  문서마다 별도 프로세스·5분 제한으로 처리, 고칠 거리(error·unsupported·empty·warn·timeout)를 뽑는다
+- 고칠 거리가 있으면 Claude(claude-code-action)가 `.github/self-improve/prompt.md`대로 고치고 재현 테스트를 넣는다.
+  워크플로가 직접 검증(테스트 개수 유지+전부 통과 · 그날 문서 재처리 나빠짐 0·고침 1 이상 · 고정 실문서 게이트 · 평가 기준 파일 불변)해
+  통과하면 main 커밋, 아니면 PR. 처리 기록 `discovered.jsonl`은 매일 main에 커밋 → 다음 날 다른 문서. PyPI 배포는 사람이 한다
+- 출처 실측: 정책브리핑 보도자료 80건 첨부 = pdf 78 · hwpx 72 · hwp 11 · docx/xlsx 0. 통계청은 hwp·pdf·hwpx·xlsx·xls.
+  DOCX·PPTX는 여전히 공개 출처가 드물어 루프가 WebSearch로 `sources.json`에 보충하게 했다
+- 미해결: 통계청 xls의 2줄 머리행(가로 병합 없이 가운데 정렬만 된 "인구 | | ") — 머리행 합치기는 아직 안 함
 
 ## 11. 참고 링크
 

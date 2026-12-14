@@ -13,7 +13,7 @@ from korag import ingest
 
 HERE = Path(__file__).parent
 CACHE = HERE.parent.parent / "realdocs_cache"
-SUPPORTED = (".hwp", ".hwpx", ".hml", ".docx", ".pptx", ".pdf", ".md", ".txt")
+SUPPORTED = (".hwp", ".hwpx", ".hml", ".docx", ".pptx", ".xlsx", ".xls", ".pdf", ".md", ".txt")
 
 
 def main() -> None:

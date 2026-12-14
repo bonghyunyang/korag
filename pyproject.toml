@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "korag"
 version = "0.1.1"
-description = "Parsing & inspection layer for Korean-document RAG: reads HWP/HWPX/PDF/PPTX/DOCX, verifies the parse page by page, repairs broken pages, and chunks along Korean document structure (LangGraph-based)"
+description = "Parsing & inspection layer for Korean-document RAG: reads HWP/HWPX/PDF/PPTX/DOCX/XLSX/XLS, verifies the parse page by page, repairs broken pages, and chunks along Korean document structure (LangGraph-based)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = ["langgraph>=1.0", "langchain-core>=1.0"]
-keywords = ["rag", "korean", "hwp", "hwpx", "pdf", "langgraph", "document-parsing"]
+keywords = ["rag", "korean", "hwp", "hwpx", "pdf", "xlsx", "langgraph", "document-parsing"]
 
 [project.urls]
 Homepage = "https://github.com/bonghyunyang/korag"
@@ -20,12 +20,12 @@ Issues = "https://github.com/bonghyunyang/korag/issues"
 [project.optional-dependencies]
 pdf = ["opendataloader-pdf>=2.0", "pypdfium2>=4.30", "pillow"]
 hwp = ["syhwp>=0.0.8"]
-office = ["python-docx>=1.1", "python-pptx>=1.0"]
+office = ["python-docx>=1.1", "python-pptx>=1.0", "openpyxl>=3.1", "xlrd>=2.0"]
 ko = ["kiwipiepy>=0.18"]
 # PyMuPDF는 AGPL 라이선스입니다. 필요할 때만 따로 설치하세요.
 pymupdf = ["pymupdf4llm>=0.0.17"]
 all = ["korag[pdf,hwp,office,ko]"]
-dev = ["korag[all]", "pytest"]
+dev = ["korag[all]", "pytest", "xlwt"]  # xlwt: .xls 테스트 파일 만들기용
 
 [project.scripts]
 korag = "korag.cli:main"

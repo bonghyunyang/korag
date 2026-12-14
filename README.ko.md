@@ -2,7 +2,7 @@
 
 > 전체 문서는 [README.md](README.md) (영어) 참고. 이 문서는 핵심만 간단히.
 
-**AI가 틀리는 진짜 이유는 입력에서 생깁니다.** korag은 한국 문서(HWP·HWPX·PDF·PPTX·DOCX)가
+**AI가 틀리는 진짜 이유는 입력에서 생깁니다.** korag은 한국 문서(HWP·HWPX·PDF·PPTX·DOCX·XLSX·XLS)가
 AI에 들어가기 전에 "제대로 읽혔는가"를 쪽마다 검수하고, 문제 있는 쪽만 다른 엔진으로
 다시 읽고, 그래도 안 되면 정직하게 표시하는 **파싱·검수 레이어**입니다 (LangGraph 기반).
 
@@ -65,6 +65,11 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 
 그리고 일회성 측정이 아닙니다 — **CI가 매주 문서를 새로 내려받아 다시 재고**
 (`realdocs.yml`), 파싱 예외·코퍼스 축소·recall@5 90% 미달이면 배지가 빨간불이 켜집니다.
+
+여기에 더해 **매일 자가개선 루프**(`self-improve.yml`)가 처음 보는 문서를 새로 골라 처리합니다
+(정책브리핑·통계청 보도자료의 PDF·HWP·HWPX·XLSX·XLS + `tests/realdocs/sources.json`).
+깨지는 곳이 나오면 Claude가 코드를 고치고 재현 테스트를 넣고, 전체 테스트·그날 문서 재처리·위 고정 게이트를
+모두 통과할 때만 main에 커밋됩니다. 못 넘으면 PR로 남습니다. 처리한 문서는 `tests/realdocs/discovered.jsonl`에 쌓입니다.
 
 ## 한계 (정직하게)
 

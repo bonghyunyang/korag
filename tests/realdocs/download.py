@@ -13,8 +13,10 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) korag-eval/0
 
 
 # 확장자별 파일 시그니처 — HTML 에러 페이지가 문서인 척 저장되는 것을 막는다
-MAGIC = {".pdf": [b"%PDF"], ".docx": [b"PK\x03\x04"], ".pptx": [b"PK\x03\x04"],
-         ".hwpx": [b"PK\x03\x04"], ".hwp": [b"\xd0\xcf\x11\xe0", b"<?xml"], ".hml": [b"<?xml"]}
+_ZIP, _OLE = b"PK\x03\x04", b"\xd0\xcf\x11\xe0"
+MAGIC = {".pdf": [b"%PDF"], ".docx": [_ZIP], ".pptx": [_ZIP], ".xlsx": [_ZIP], ".odt": [_ZIP],
+         ".hwpx": [_ZIP], ".hwp": [_OLE, b"<?xml"], ".hml": [b"<?xml"],
+         ".doc": [_OLE], ".xls": [_OLE], ".ppt": [_OLE]}
 
 
 def fetch(url: str, dest: Path) -> str:

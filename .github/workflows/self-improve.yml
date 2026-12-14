@@ -1,0 +1,180 @@
+name: self-improve daily
+
+# 매일 처음 보는 공공 문서(PDF·HWP·HWPX·XLSX·XLS·DOCX·PPTX)를 찾아 korag로 처리한다.
+#   1) 찾기·처리: tests/realdocs/discover.py (정책브리핑·통계청 보도자료 + sources.json)
+#   2) 고칠 거리가 있으면 Claude가 코드를 고치고 재현 테스트를 넣는다 (.github/self-improve/prompt.md)
+#   3) 워크플로가 직접 검증한다: 전체 테스트(개수 줄면 안 됨) · 오늘 문서 재처리(나빠짐 0, 고침 1 이상)
+#      · 고정 실문서 게이트(파싱 예외 0, recall@5 ≥ 90%) · 평가 기준 파일 손대지 않음
+#   4) 다 통과하면 main에 커밋. 하나라도 못 넘으면 main은 그대로 두고 PR로 남긴다
+# 처리한 문서 기록(discovered.jsonl)은 매일 main에 커밋된다 → 다음 날은 다른 문서를 고른다.
+# PyPI 배포는 사람이 한다 (여기서 버전을 올리지 않는다).
+#
+# 필요한 시크릿: ANTHROPIC_API_KEY 또는 CLAUDE_CODE_OAUTH_TOKEN (없으면 2단계를 건너뛰고 기록만 남긴다)
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # 매일 03:00 KST
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "처리할 새 문서 수"
+        default: "12"
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: self-improve
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -e ".[dev]" pymupdf4llm
+
+      - name: 기준 — 지금 테스트 개수
+        id: base
+        run: |
+          n=$(python -m pytest -q --collect-only | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+')
+          echo "tests=$n" >> "$GITHUB_OUTPUT"
+          echo "DAY=$(TZ=Asia/Seoul date +%F)" >> "$GITHUB_ENV"
+
+      - name: 새 문서 찾기·처리
+        id: discover
+        run: python tests/realdocs/discover.py --n "${{ inputs.n || '12' }}"
+
+      - name: Claude가 고치기
+        id: fix
+        if: steps.discover.outputs.findings != '0' && env.HAS_CLAUDE == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            .github/self-improve/prompt.md 를 읽고 그대로 따른다.
+            오늘 고칠 거리는 ${{ steps.discover.outputs.findings }}건이다.
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(python:*),Bash(python3:*),Bash(pip install:*),WebSearch,WebFetch"
+
+      - name: 바뀐 것 분류
+        id: diff
+        run: |
+          git add -A
+          changed=$(git diff --cached --name-only)
+          echo "$changed"
+          # 기록·출처 파일 말고 바뀐 것이 있으면 코드 수정
+          code=$(echo "$changed" | grep -vE '^(tests/realdocs/discovered\.jsonl|tests/realdocs/sources\.json)?$' || true)
+          # 평가 기준·워크플로를 건드렸거나 버전을 바꿨으면 자동 반영 금지
+          guarded=$(echo "$changed" | grep -E '^(\.github/|tests/realdocs/(bench_qa|download|run_ingest|discover)\.py$|tests/realdocs/(eval_cases|manifest)\.json$)' || true)
+          if git diff --cached -- pyproject.toml | grep -qE '^[-+]version'; then guarded="$guarded pyproject.toml(version)"; fi
+          echo "code=$([ -n "$code" ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
+          echo "guarded=$(echo $guarded)" >> "$GITHUB_OUTPUT"
+
+      - name: 검증 1 — 전체 테스트 (개수가 줄면 실패)
+        id: tests
+        if: steps.diff.outputs.code == '1'
+        continue-on-error: true
+        run: |
+          pip install -e ".[dev]"   # 새 엔진 의존성이 더해졌을 수 있다
+          python -m pytest -q
+          n=$(python -m pytest -q --collect-only | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+')
+          echo "테스트 ${{ steps.base.outputs.tests }} → $n"
+          [ "$n" -ge "${{ steps.base.outputs.tests }}" ]
+
+      - name: 검증 2 — 오늘 문서 다시 처리 (나빠짐 0, 고침 1 이상)
+        id: recheck
+        if: steps.diff.outputs.code == '1'
+        continue-on-error: true
+        run: |
+          python tests/realdocs/discover.py --recheck | tee recheck.log
+          grep -qE '나빠짐 0$' recheck.log
+          ! grep -qE '^고침 0/' recheck.log
+
+      - name: 검증 3 — 고정 실문서 게이트
+        id: gates
+        if: steps.diff.outputs.code == '1'
+        continue-on-error: true
+        run: |
+          python tests/realdocs/download.py
+          python tests/realdocs/run_ingest.py
+          python -c "import json, sys; rows = json.load(open('realdocs_cache/_results/summary.json', encoding='utf-8')); errs = [r['id'] for r in rows if 'error' in r]; print('예외:', errs or '없음'); sys.exit(1 if errs else 0)"
+          python tests/realdocs/bench_qa.py --min-recall5 0.90 --min-cases 20
+
+      - name: 커밋 — 통과하면 main, 아니면 PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CODE: ${{ steps.diff.outputs.code }}
+          GUARDED: ${{ steps.diff.outputs.guarded }}
+          TESTS: ${{ steps.tests.outcome }}
+          RECHECK: ${{ steps.recheck.outcome }}
+          GATES: ${{ steps.gates.outcome }}
+          FIX: ${{ steps.fix.outcome }}
+          PROCESSED: ${{ steps.discover.outputs.processed }}
+          FINDINGS: ${{ steps.discover.outputs.findings }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          R=realdocs_cache/_results_discovered
+          report() {
+            echo "새 문서 ${PROCESSED}건 처리 · 고칠 거리 ${FINDINGS}건"
+            [ -f recheck.log ] && echo && tail -n 1 recheck.log
+            echo; echo "검증: 테스트=${TESTS:-skip} 재처리=${RECHECK:-skip} 실문서게이트=${GATES:-skip} 기준파일=${GUARDED:-안건드림}"
+            [ -f "$R/agent_report.md" ] && echo && cat "$R/agent_report.md"
+          }
+          log_only() {
+            git reset -q
+            git add tests/realdocs/discovered.jsonl tests/realdocs/sources.json
+            git diff --cached --quiet && return 0
+            git commit -q -m "chore(self-improve): $DAY 새 문서 ${PROCESSED}건 처리 기록" -m "$(report)"
+            git pull -q --rebase origin main && git push -q origin HEAD:main
+          }
+
+          if [ "$CODE" != "1" ]; then
+            echo "코드 변경 없음 → 기록만 커밋 (Claude 실행: ${FIX:-안 함}, 키 있음: $HAS_CLAUDE)"
+            log_only
+          elif [ "$TESTS" = success ] && [ "$RECHECK" = success ] && [ "$GATES" = success ] && [ -z "$GUARDED" ]; then
+            echo "검증 통과 → main에 커밋"
+            git commit -q -m "fix(self-improve): $DAY 새 문서 고칠 거리 해결" -m "$(report)"
+            git pull -q --rebase origin main && git push -q origin HEAD:main
+          else
+            branch="self-improve/$DAY-$GITHUB_RUN_ID"
+            echo "검증 미통과 → $branch PR로 남기고 main에는 기록만"
+            git switch -q -c "$branch"
+            git commit -q -m "fix(self-improve): $DAY 수정 시도 (검증 미통과, 사람 검토 필요)" -m "$(report)"
+            git push -q origin "$branch"
+            gh pr create --base main --head "$branch" \
+              --title "self-improve $DAY: 검증 미통과 수정 — 검토 필요" --body "$(report)"
+            git switch -q main
+            git checkout "$branch" -- tests/realdocs/discovered.jsonl tests/realdocs/sources.json
+            log_only
+          fi
+
+      - name: 결과 보존 (통계·보고서만 — 원본 문서는 올리지 않는다)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-improve-${{ github.run_id }}
+          path: |
+            realdocs_cache/_results_discovered/*.json
+            realdocs_cache/_results_discovered/*.md
+          if-no-files-found: ignore

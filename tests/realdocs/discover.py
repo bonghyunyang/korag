@@ -1,0 +1,317 @@
+# -*- coding: utf-8 -*-
+"""매일 처음 보는 공공 문서를 찾아 korag로 처리하고, 고칠 거리(findings)를 뽑는다.
+
+실행: python tests/realdocs/discover.py              # 새 문서 찾기 → 받기 → 처리 → 기록
+      python tests/realdocs/discover.py --n 6 --seed 20261214
+      python tests/realdocs/discover.py --recheck    # 오늘 고칠 거리만 다시 처리 (코드 고친 뒤 확인용)
+
+- 출처: 정책브리핑 보도자료(korea.kr), 통계청 보도자료(kostat.go.kr), tests/realdocs/sources.json의 추가 URL
+- 이미 처리한 URL은 tests/realdocs/discovered.jsonl에 남겨 두고 다시 고르지 않는다 → 매일 새 문서
+- 문서 하나는 별도 프로세스에서 제한 시간 안에 처리한다 (멈추거나 죽어도 나머지는 계속)
+- 결과: realdocs_cache/_results_discovered/ (findings.json, findings.md, 문서별 .md)
+"""
+import argparse
+import datetime as dt
+import html
+import json
+import os
+import random
+import re
+import ssl
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from download import fetch  # noqa: E402
+
+CACHE = HERE.parent.parent / "realdocs_cache"
+OUT = CACHE / "_results_discovered"
+LOG = HERE / "discovered.jsonl"
+EXTRA = HERE / "sources.json"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) korag-eval/0.1"}
+
+# 고르는 형식. 아직 엔진이 없는 옛 형식(.doc·.xls·.ppt)도 넣어 둔다 — 지원이 필요한지 드러나게
+TARGET = (".pdf", ".hwp", ".hwpx", ".docx", ".xlsx", ".pptx", ".hml", ".doc", ".xls", ".ppt")
+MAX_BYTES = 30 * 1024 * 1024
+PER_DOC_TIMEOUT = 300
+MAX_REQUESTS = 60
+
+
+class Web:
+    """요청 수를 세는 단순 HTTP 읽기. 공공 사이트에 부담을 주지 않도록 상한을 둔다."""
+
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+
+    def get(self, url: str) -> str:
+        if self.left <= 0:
+            raise RuntimeError("요청 상한 도달")
+        self.left -= 1
+        req = urllib.request.Request(url, headers=HEADERS)
+        ctx = ssl.create_default_context()
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+                return r.read().decode("utf-8", "replace")
+        except ssl.SSLError:
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # 공공 사이트 인증서 문제 대비 (읽기만 함)
+            with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+                return r.read().decode("utf-8", "replace")
+
+
+# ── 출처별 후보 수집 ─────────────────────────────────────────────
+# 후보: {"source", "post", "url", "name"} — post가 같은 파일은 하루에 하나만 고른다
+
+_KOREA_FILE = re.compile(
+    r'<a href="/common/download\.do\?fileId=(\d+)&(?:amp;)?tblKey=(\w+)">\s*<img[^>]*>\s*([^<]+?)\s*</a>')
+
+
+def korea_kr(web: Web, rng: random.Random, posts: int) -> list[dict]:
+    """정책브리핑 보도자료: 모든 부처 보도자료 첨부(pdf·hwp·hwpx 위주)."""
+    page = rng.randint(1, 150)
+    listing = web.get(f"https://www.korea.kr/briefing/pressReleaseList.do?pageIndex={page}")
+    ids = list(dict.fromkeys(re.findall(r"pressReleaseView\.do\?newsId=(\d+)", listing)))
+    rng.shuffle(ids)
+    out = []
+    for nid in ids[:posts]:
+        view = web.get(f"https://www.korea.kr/briefing/pressReleaseView.do?newsId={nid}")
+        for fid, key, name in _KOREA_FILE.findall(view):
+            out.append({"source": "korea.kr", "post": f"korea.kr/{nid}",
+                        "url": f"https://www.korea.kr/common/download.do?fileId={fid}&tblKey={key}",
+                        "name": html.unescape(html.unescape(name))})  # 이중 이스케이프(&amp;#039;)로 오는 이름이 있다
+    return out
+
+
+_KOSTAT_FILE = re.compile(r'class="bvf_name" href="(/boardDownload\.es\?[^"]+)">([^<]+)</a>')
+
+
+# 국가데이터처(옛 통계청) 보도자료 게시판들. 목록은 kostat.go.kr/menu.es?mid=a10301000000 에서 뽑았다
+KOSTAT_BOARDS = ("246", "203", "11113", "207", "208", "11815", "218")
+
+
+def kostat(web: Web, rng: random.Random, posts: int) -> list[dict]:
+    """통계청 보도자료: hwp·hwpx·pdf와 통계표 xlsx."""
+    base = f"https://kostat.go.kr/board.es?mid=a10301010000&bid={rng.choice(KOSTAT_BOARDS)}"
+    first = web.get(base)
+    last = max(map(int, re.findall(r"goPage\('(\d+)'\)", first)), default=1)
+    page = rng.randint(1, last)
+    listing = first if page == 1 else web.get(f"{base}&nPage={page}")
+    ids = list(dict.fromkeys(re.findall(r"act=view&list_no=(\d+)", listing)))
+    rng.shuffle(ids)
+    out = []
+    for no in ids[:posts]:
+        view = web.get(f"{base}&act=view&list_no={no}&nPage={page}")
+        for href, name in _KOSTAT_FILE.findall(view):
+            out.append({"source": "kostat.go.kr", "post": f"kostat/{no}",
+                        "url": "https://kostat.go.kr" + html.unescape(href), "name": html.unescape(name).strip()})
+    return out
+
+
+def extra_sources() -> list[dict]:
+    """sources.json에 사람이나 개선 루프가 적어 둔 직접 URL (워드·파워포인트처럼 위 출처에 드문 형식 보충용)."""
+    if not EXTRA.exists():
+        return []
+    items = json.loads(EXTRA.read_text(encoding="utf-8")).get("urls", [])
+    return [{"source": "sources.json", "post": it["url"], "url": it["url"],
+             "name": it.get("name") or Path(urllib.parse.urlparse(it["url"]).path).name} for it in items]
+
+
+# ── 고르기 ─────────────────────────────────────────────────────
+
+def ext_of(name: str) -> str:
+    return Path(name).suffix.lower()
+
+
+def seen_urls() -> set[str]:
+    if not LOG.exists():
+        return set()
+    return {json.loads(line)["url"] for line in LOG.read_text(encoding="utf-8").splitlines() if line.strip()}
+
+
+def pick(cands: list[dict], n: int, seen: set[str], rng: random.Random) -> list[dict]:
+    """처음 보는 것만, 게시물당 하나, 형식을 돌아가며 골라 형식이 고르게 섞이게 한다."""
+    by_ext: dict[str, list[dict]] = {}
+    for c in cands:
+        if c["url"] not in seen and ext_of(c["name"]) in TARGET:
+            by_ext.setdefault(ext_of(c["name"]), []).append(c)
+    for v in by_ext.values():
+        rng.shuffle(v)
+    # 드문 형식부터 (워드·엑셀이 pdf·hwpx에 밀리지 않게)
+    order = sorted(by_ext, key=lambda e: (len(by_ext[e]), e))
+    chosen, posts = [], set()
+    while len(chosen) < n and any(by_ext.values()):
+        for e in order:
+            while by_ext[e]:
+                c = by_ext[e].pop()
+                if c["post"] not in posts:
+                    chosen.append(c)
+                    posts.add(c["post"])
+                    break
+            if len(chosen) >= n:
+                break
+    return chosen
+
+
+# ── 처리 ───────────────────────────────────────────────────────
+
+def process_one(path: str) -> dict:
+    """문서 하나를 korag로 처리하고 결과를 요약한다 (자식 프로세스에서 실행)."""
+    import traceback
+
+    from korag import ingest
+    from korag.parsers import NoEngineError
+
+    p = Path(path)
+    t0 = time.time()
+    try:
+        res = ingest(p)
+    except NoEngineError as e:
+        msg = str(e)
+        status = "unsupported" if "엔진이 없습니다" in msg else "error"
+        return {"status": status, "error": msg[:2000], "sec": round(time.time() - t0, 1)}
+    except Exception as e:
+        return {"status": "error", "error": f"{type(e).__name__}: {e}"[:500],
+                "trace": traceback.format_exc()[-3000:], "sec": round(time.time() - t0, 1)}
+    md = res.doc.markdown(page_marks=True)
+    hangul = sum(1 for ch in md if "가" <= ch <= "힣")
+    if not res.chunks or (hangul < 20 and p.stat().st_size > 20_000):
+        status = "empty"
+    elif not res.report.ok:
+        status = "warn"
+    else:
+        status = "ok"
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{p.stem[:60]}.md").write_text(md, encoding="utf-8")
+    return {
+        "status": status, "engine": res.doc.engine, "score": res.report.score,
+        "issues": sorted({i.code for i in res.report.issues}),
+        "issue_detail": [str(i) for i in res.report.issues][:20],
+        "bad_pages": sorted(x for x in res.report.bad_pages if x is not None),
+        "chunks": len(res.chunks), "tables": sum(1 for c in res.chunks if c.meta.get("kind") == "table"),
+        "hangul_chars": hangul, "log": res.log[-20:], "sec": round(time.time() - t0, 1),
+    }
+
+
+def run_isolated(path: Path) -> dict:
+    try:
+        r = subprocess.run([sys.executable, __file__, "--one", str(path)], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=PER_DOC_TIMEOUT,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout", "error": f"{PER_DOC_TIMEOUT}초 안에 끝나지 않음"}
+    lines = [x for x in r.stdout.splitlines() if x.startswith("RESULT ")]
+    if r.returncode != 0 or not lines:
+        return {"status": "error", "error": f"프로세스 비정상 종료 (code {r.returncode})",
+                "trace": (r.stderr or "")[-3000:]}
+    return json.loads(lines[-1][len("RESULT "):])
+
+
+def safe_name(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|\s]+', "_", name).strip("_")[:120] or "doc"
+
+
+def write_reports(rows: list[dict], title: str) -> list[dict]:
+    findings = [r for r in rows if r["status"] != "ok"]
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "findings.json").write_text(json.dumps(findings, ensure_ascii=False, indent=1), encoding="utf-8")
+    (OUT / "all.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    lines = [f"## {title}", "", f"처리 {len(rows)}건 · 고칠 거리 {len(findings)}건", "",
+             "| 상태 | 형식 | 출처 | 파일 | 엔진 | 조각 | 문제 |", "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        prob = ",".join(r.get("issues") or []) or (r.get("error") or "")[:80].replace("|", "/")
+        lines.append(f"| {r['status']} | {r['ext']} | {r['source']} | {r['name'][:50]} | "
+                     f"{r.get('engine', '-')} | {r.get('chunks', '-')} | {prob or '-'} |")
+    md = "\n".join(lines) + "\n"
+    (OUT / "findings.md").write_text(md, encoding="utf-8")
+    print(md)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(md)
+    return findings
+
+
+def set_output(**kv) -> None:
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            for k, v in kv.items():
+                f.write(f"{k}={v}\n")
+
+
+def discover(n: int, seed: int) -> int:
+    rng = random.Random(seed)
+    web = Web(MAX_REQUESTS)
+    cands: list[dict] = list(extra_sources())
+    for fn, posts in ((korea_kr, 12), (kostat, 8)):
+        try:
+            cands += fn(web, rng, posts)
+        except Exception as e:  # 출처 하나가 막혀도 나머지로 계속
+            print(f"[출처 실패] {fn.__name__}: {type(e).__name__}: {e}")
+    chosen = pick(cands, n, seen_urls(), rng)
+    print(f"후보 {len(cands)}개 중 새 문서 {len(chosen)}개 선택")
+
+    day = dt.date.today().isoformat()
+    folder = CACHE / "discovered" / day
+    rows = []
+    for i, c in enumerate(chosen, start=1):
+        dest = folder / f"{i:02d}_{safe_name(c['name'])}"
+        try:
+            msg = fetch(c["url"], dest)
+        except Exception as e:
+            msg = f"실패 ({type(e).__name__}: {e})"
+        row = {"date": day, "source": c["source"], "url": c["url"], "name": c["name"],
+               "ext": ext_of(c["name"]), "path": str(dest)}
+        if not msg.startswith(("OK", "cached")):
+            row.update(status="download", error=msg)
+        elif dest.stat().st_size > MAX_BYTES:
+            row.update(status="skipped", error=f"{dest.stat().st_size // 2**20}MB — 상한 초과")
+        else:
+            row.update(run_isolated(dest))
+        print(f"[{row['status']:>11}] {row['ext']:6} {c['name'][:60]}")
+        rows.append(row)
+
+    # 다운로드 실패·크기 초과는 korag가 고칠 일이 아니다 → 고칠 거리에서 뺀다
+    findings = write_reports([r for r in rows if r["status"] not in ("download", "skipped")], f"새 문서 처리 결과 ({day})")
+    with LOG.open("a", encoding="utf-8") as f:
+        for r in rows:
+            keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error")}
+            f.write(json.dumps({k: v for k, v in keep.items() if v not in (None, [])}, ensure_ascii=False) + "\n")
+    set_output(processed=len(rows), findings=len(findings))
+    return 0
+
+
+def recheck() -> int:
+    """고친 뒤: 오늘의 고칠 거리를 같은 방식으로 다시 처리해 나아졌는지 센다."""
+    before = json.loads((OUT / "findings.json").read_text(encoding="utf-8"))
+    rank = {"ok": 0, "warn": 1, "empty": 2, "unsupported": 2, "timeout": 3, "error": 3}
+    fixed, worse, rows = 0, 0, []
+    for b in before:
+        a = {**b, **run_isolated(Path(b["path"]))}
+        rows.append(a)
+        fixed += a["status"] == "ok"
+        worse += rank[a["status"]] > rank[b["status"]]
+        print(f"{b['status']:>11} → {a['status']:<11} {b['name'][:60]}")
+    (OUT / "recheck.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"\n고침 {fixed}/{len(before)} · 나빠짐 {worse}")
+    set_output(fixed=fixed, worse=worse, remaining=len(before) - fixed)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n", type=int, default=12, help="하루에 처리할 새 문서 수")
+    ap.add_argument("--seed", type=int, default=int(dt.date.today().strftime("%Y%m%d")))
+    ap.add_argument("--recheck", action="store_true")
+    ap.add_argument("--one", help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    if a.one:
+        print("RESULT " + json.dumps(process_one(a.one), ensure_ascii=False))
+        return 0
+    return recheck() if a.recheck else discover(a.n, a.seed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

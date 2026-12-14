@@ -10,7 +10,7 @@
 document was actually read correctly before it enters your AI, re-reads broken pages
 with a different engine, and honestly flags what it could not fix.
 
-It handles HWP, HWPX, PDF, PPTX, DOCX and Markdown the same way, and sits in front of
+It handles HWP, HWPX, PDF, PPTX, DOCX, XLSX/XLS and Markdown the same way, and sits in front of
 whatever embeddings, vector store and chains you already use (built on LangGraph).
 
 ```python
@@ -196,6 +196,7 @@ route → parse → inspect ─┬─ pass ──────────→ chu
 | HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion |
 | HWPML (.hwp/.hml) | built-in adapter | - | XML files produced by law.go.kr "Save as HWP"; automatic fallback when syhwp rejects |
 | DOCX, PPTX | python-docx, python-pptx | MIT | PPTX: slide = page, speaker notes included |
+| XLSX, XLS | openpyxl, xlrd | MIT, BSD | Sheet = page. Merged cells filled, title/unit/note rows kept as text, row labels carried down in statistics tables |
 
 Adding an engine means implementing a single `parse(path, pages)`:
 
@@ -236,6 +237,14 @@ by anyone. Expanding the evaluation set is roadmap #1.
 These numbers are not a one-off: **CI re-downloads the documents and re-measures weekly**
 (`.github/workflows/realdocs.yml`). The badge at the top goes red if parsing throws,
 the corpus shrinks, or local-only recall@5 drops below 90%.
+
+On top of that, a **daily self-improvement loop** (`.github/workflows/self-improve.yml`)
+processes documents it has never seen before — sampled from government press releases
+(korea.kr, Statistics Korea: PDF, HWP, HWPX, XLSX, XLS) plus `tests/realdocs/sources.json`.
+When something breaks, Claude fixes the code and adds a regression test; the change lands on
+`main` only if the full test suite, a re-run of that day's documents, and the fixed-corpus
+gates above all pass. Otherwise it is left as a pull request for review. Every processed
+document is logged in `tests/realdocs/discovered.jsonl`.
 
 ## Honest limitations
 

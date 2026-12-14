@@ -34,6 +34,8 @@ DEFAULT_ORDER: dict[str, list[str]] = {
     ".hml": ["hwpml"],
     ".docx": ["docx"],
     ".pptx": ["pptx"],
+    ".xlsx": ["xlsx"],
+    ".xls": ["xls"],
     ".md": ["text"],
     ".markdown": ["text"],
     ".txt": ["text"],

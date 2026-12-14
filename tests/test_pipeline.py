@@ -117,6 +117,71 @@ def test_docx_and_pptx(tmp_path):
     assert res.chunks[0].meta["pages"] == [1] and res.chunks[0].meta["heading_path"] == ["분기 실적"]
 
 
+def test_xlsx_sheets_merged_cells_and_captions(tmp_path):
+    """통계청식 엑셀: 병합된 표 제목 + 단위 줄 + 병합 머리칸 + 주석, 시트 두 장."""
+    import datetime
+
+    openpyxl = pytest.importorskip("openpyxl")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "시도별"
+    ws.append(["표 1. 시도별 인구", None, None])
+    ws.merge_cells("A1:C1")
+    ws.append(["(단위: 명)"])
+    ws.append(["지역", "인구", None])
+    ws.merge_cells("B3:C3")
+    ws.append([None, "2025", "2026"])
+    ws.append([])  # 통계표는 빈 행을 표 안 간격으로 쓴다
+    ws.append(["서울", 9400000.0, 9380000])
+    ws.append(["부산", 3300000, 3280000])
+    ws.append([None, 1.5, 2])  # 행 이름이 윗행에만 있는 묶음
+    ws.append([])
+    ws.append(["※ 자료: 통계청"])
+    ws2 = wb.create_sheet("메모")
+    ws2.append(["작성일", datetime.datetime(2026, 1, 2)])
+    wb.save(tmp_path / "인구.xlsx")
+
+    res = ingest(tmp_path / "인구.xlsx")
+    assert res.doc.engine == "xlsx" and res.report.ok
+    texts = [b.text for b in res.doc.blocks if b.kind == "text"]
+    assert texts == ["표 1. 시도별 인구", "(단위: 명)", "※ 자료: 통계청"]
+    tables = [b for b in res.doc.blocks if b.kind == "table"]
+    assert [b.page for b in tables] == [1, 2]
+    # 병합 머리칸은 묶인 칸마다 채워지고, 1200.0 같은 실수는 정수로
+    assert "| 지역 | 인구 | 인구 |" in tables[0].text
+    assert "| 서울 | 9400000 | 9380000 |" in tables[0].text
+    assert "| 부산 | 1.5 | 2 |" in tables[0].text
+    # 두째 머리행은 데이터가 아니라서 이름을 채우지 않는다
+    assert "|  | 2025 | 2026 |" in tables[0].text
+    assert "| 작성일 | 2026-01-02 |" in tables[1].text
+    table_chunk = [c for c in res.chunks if c.meta["kind"] == "table"][0]
+    assert table_chunk.meta["heading_path"] == ["시도별"]
+
+
+def test_xls_legacy_excel(tmp_path):
+    """통계청에 아직 많은 97-2003 .xls: 병합 제목·날짜·실수형 정수."""
+    import datetime
+
+    pytest.importorskip("xlrd")
+    xlwt = pytest.importorskip("xlwt")
+    wb = xlwt.Workbook()
+    ws = wb.add_sheet("인구")
+    ws.write_merge(0, 0, 0, 2, "표 1. 시도별 인구")
+    for c, v in enumerate(["지역", "남자", "여자"]):
+        ws.write(1, c, v)
+    for c, v in enumerate(["서울", 4774302.0, 4934181]):
+        ws.write(2, c, v)
+    ws.write(3, 0, "기준일")
+    ws.write(3, 1, datetime.datetime(2026, 11, 1), xlwt.easyxf(num_format_str="YYYY-MM-DD"))
+    wb.save(str(tmp_path / "인구.xls"))
+
+    res = ingest(tmp_path / "인구.xls")
+    assert res.doc.engine == "xls" and res.report.ok
+    assert [b.text for b in res.doc.blocks if b.kind == "text"] == ["표 1. 시도별 인구"]
+    table = next(b.text for b in res.doc.blocks if b.kind == "table")
+    assert "| 서울 | 4774302 | 4934181 |" in table and "| 기준일 | 2026-11-01 |  |" in table
+
+
 def test_langchain_loader_and_cli(sample_hwpx, tmp_path, capsys):
     pytest.importorskip("syhwp")
     docs = KoragLoader(sample_hwpx).load()

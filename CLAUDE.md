@@ -1,6 +1,6 @@
 # korag 개발 안내 (사람·코딩 에이전트 공용)
 
-한국 문서(HWP·HWPX·PDF·PPTX·DOCX)를 RAG용으로 읽고 → 검수하고 → 고치고 → 자르는 LangGraph 패키지.
+한국 문서(HWP·HWPX·PDF·PPTX·DOCX·XLSX·XLS)를 RAG용으로 읽고 → 검수하고 → 고치고 → 자르는 LangGraph 패키지.
 배경·결정·할 일은 `docs/PROJECT_NOTES.md`에 있다. 먼저 읽을 것.
 
 ## 준비와 실행
