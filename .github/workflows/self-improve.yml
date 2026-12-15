@@ -13,6 +13,7 @@ name: self-improve daily
 # 러너: 정책브리핑·통계청은 해외 IP를 끊는다(GitHub 호스티드 러너에서 RemoteDisconnected 실측).
 #   국내 IP의 셀프호스티드 러너를 달고 저장소 변수 SELF_IMPROVE_RUNNER에 라벨을 JSON으로 넣는다.
 #   예: ["self-hosted", "korea"]  (비어 있으면 ubuntu-latest — 출처가 막혀 찾기 단계에서 실패한다)
+#   지금은 유지보수자 PC(윈도우, C:\actions-runner-korag, 로그온 시 자동 시작)에서 돈다 — PC가 꺼져 있으면 켜질 때까지 대기한다
 
 on:
   schedule:
@@ -41,6 +42,7 @@ jobs:
         shell: bash
     env:
       HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+      PYTHONUTF8: "1"   # 윈도우 러너에서 파이썬 출력이 cp949가 되지 않게
     steps:
       - uses: actions/checkout@v4
         with:
