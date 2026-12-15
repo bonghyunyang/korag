@@ -199,6 +199,11 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
   통과하면 main 커밋, 아니면 PR. 처리 기록 `discovered.jsonl`은 매일 main에 커밋 → 다음 날 다른 문서. PyPI 배포는 사람이 한다
 - 출처 실측: 정책브리핑 보도자료 80건 첨부 = pdf 78 · hwpx 72 · hwp 11 · docx/xlsx 0. 통계청은 hwp·pdf·hwpx·xlsx·xls.
   DOCX·PPTX는 여전히 공개 출처가 드물어 루프가 WebSearch로 `sources.json`에 보충하게 했다
+- **실행 장소 (12-15)**: 정책브리핑·통계청이 GitHub 호스티드 러너 접속을 끊어(RemoteDisconnected) 유지보수자 PC의 셀프호스티드 러너로 옮김.
+  `C:\actions-runner-korag` (이름 home-pc-korag, 라벨 korea), 저장소 변수 `SELF_IMPROVE_RUNNER=["self-hosted","korea"]`.
+  로그온 시 시작프로그램 폴더의 `korag-runner.vbs` → `run-hidden.vbs`가 창 없이 띄운다. 함정 두 개:
+  ① setup-python은 윈도우 셀프호스티드에서 UAC 창을 띄우고 멈춤 → PC 파이썬으로 venv
+  ② `bash`가 WSL의 bash.exe로 잡힘 → run-hidden.vbs가 Git Bash를 PATH 앞에 둔다. 같은 PC의 `C:\actions-runner`는 pickle-calling용 별개 러너
 - 미해결: 통계청 xls의 2줄 머리행(가로 병합 없이 가운데 정렬만 된 "인구 | | ") — 머리행 합치기는 아직 안 함
 
 ## 11. 참고 링크
