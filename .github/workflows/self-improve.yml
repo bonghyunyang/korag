@@ -48,9 +48,17 @@ jobs:
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
           cache: pip
+      # 윈도우 셀프호스티드에서 setup-python은 설치파일이 관리자 권한(UAC) 창을 띄우고 멈춘다 → PC에 깔린 파이썬으로 가상환경
+      - name: 파이썬 (셀프호스티드 — PC의 파이썬으로 가상환경)
+        if: runner.environment == 'self-hosted'
+        run: |
+          python -m venv "$RUNNER_TEMP/korag-venv"
+          echo "$RUNNER_TEMP\\korag-venv\\Scripts" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/korag-venv/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
