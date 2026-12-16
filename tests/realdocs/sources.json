@@ -1,4 +1,20 @@
 {
   "comment": "매일 개선 루프(discover.py)가 정책브리핑·통계청 외에 추가로 시험할 공개 문서 직링크. 워드·파워포인트처럼 보도자료에 드문 형식을 채우는 용도. 개선 루프가 직접 찾아 더하기도 한다. 한 번 처리한 URL은 discovered.jsonl에 남아 다시 고르지 않는다.",
-  "urls": []
+  "urls": [
+    {
+      "url": "https://www.acrc.go.kr/boardDownload.es?bid=128&list_no=66406&seq=1",
+      "name": "24년_공공기관_청탁금지법_운영_실태점검_설명회_자료.pptx",
+      "why": "국민권익위원회 설명회 슬라이드. 작성례 표가 많아 파워포인트 표(병합 칸·빈 칸) 읽기와 검수를 시험"
+    },
+    {
+      "url": "https://mot.korea.ac.kr/download/sub5_6/thesis_format_kor_250410.docx",
+      "name": "고려대_기술경영전문대학원_학위논문_양식.docx",
+      "why": "표지·인준지가 표로 짜인 워드 양식. 배치용 표와 본문 구분, 논문 목차 구조 청킹을 시험"
+    },
+    {
+      "url": "https://www.ips.or.kr/file/JCR_Korean_Template.docx",
+      "name": "JCR_국문_논문_템플릿.docx",
+      "why": "학술지 국문 투고 템플릿. 저자·소속 위첨자, 국문초록, 절 제목이 섞인 워드 논문 구조를 시험"
+    }
+  ]
 }
