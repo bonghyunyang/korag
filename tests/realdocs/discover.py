@@ -21,6 +21,7 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -57,7 +58,9 @@ class Web:
         try:
             with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
                 return r.read().decode("utf-8", "replace")
-        except ssl.SSLError:
+        except (ssl.SSLError, urllib.error.URLError) as e:
+            if not isinstance(getattr(e, "reason", e), ssl.SSLError):  # 인증서 오류는 URLError로 감싸여 오기도 한다
+                raise
             ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # 공공 사이트 인증서 문제 대비 (읽기만 함)
             with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
                 return r.read().decode("utf-8", "replace")

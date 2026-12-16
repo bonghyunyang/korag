@@ -4,6 +4,7 @@
 import json
 import ssl
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -27,7 +28,10 @@ def fetch(url: str, dest: Path) -> str:
     try:
         with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
             data = r.read()
-    except ssl.SSLError:
+    except (ssl.SSLError, urllib.error.URLError) as e:
+        # 인증서 오류는 URLError로 감싸여 오기도 한다 (보건복지부 등)
+        if not isinstance(getattr(e, "reason", e), ssl.SSLError):
+            raise
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE  # 평가용 공공문서 한정. 내용은 받아서 직접 검증한다
         with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
