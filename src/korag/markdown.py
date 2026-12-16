@@ -88,7 +88,10 @@ def grid_to_markdown(grid: list[list[str]]) -> str:
     if not grid:
         return ""
     width = max(len(r) for r in grid)
-    norm = [[(c or "").replace("\n", " ").replace("|", "\\|").strip() for c in r] + [""] * (width - len(r)) for r in grid]
+    # 표를 다시 읽을 때 splitlines()로 행을 나누므로, 같은 기준의 줄바꿈을 모두 없앤다.
+    # (파워포인트는 칸 안 줄바꿈이 \n이 아니라 \v로 온다)
+    norm = [[" ".join((c or "").splitlines()).replace("|", "\\|").strip() for c in r] + [""] * (width - len(r))
+            for r in grid]
     lines = ["| " + " | ".join(norm[0]) + " |", "|" + "---|" * width]
     lines += ["| " + " | ".join(r) + " |" for r in norm[1:]]
     return "\n".join(lines)

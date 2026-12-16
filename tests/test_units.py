@@ -1,5 +1,12 @@
+import sys
+import types
+
+import pytest
+
 from korag.chunking import chunk
-from korag.markdown import markdown_to_blocks, table_rows
+from korag.markdown import grid_to_markdown, markdown_to_blocks, table_rows
+from korag.parsers.hwp import SyhwpParser
+from korag.parsers.office import PptxParser
 from korag.quality import check_blocks, coverage, inspect
 from korag.retrieval import HybridIndex
 from korag.schema import Block, ParsedDoc
@@ -10,6 +17,49 @@ def test_markdown_blocks():
     kinds = [b.kind for b in markdown_to_blocks(md, page=3)]
     assert kinds == ["heading", "text", "table", "image"]
     assert table_rows("|a|b|\n|---|---|\n|1|2|") == [["a", "b"], ["1", "2"]]
+
+
+def test_pptx_cell_line_break_keeps_table_rows(tmp_path):
+    """파워포인트 칸 안 줄바꿈(Shift+Enter)은 \\v로 온다 — 표 행이 쪼개지던 실문서(권익위 설명회 자료) 사례."""
+    pptx = pytest.importorskip("pptx")
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(2, 2, 0, 0, 4000000, 1000000).table
+    for (r, c), text in {(0, 0): "기관유형", (0, 1): "작성요령", (1, 0): "학교", (1, 1): "첫 줄\v둘째 줄"}.items():
+        table.cell(r, c).text = text
+    path = tmp_path / "설명회.pptx"
+    prs.save(path)
+    assert "\v" in pptx.Presentation(path).slides[0].shapes[0].table.cell(1, 1).text  # 재현 조건 확인
+
+    doc = PptxParser().parse(str(path))
+    assert table_rows(doc.blocks[0].text) == [["기관유형", "작성요령"], ["학교", "첫 줄 둘째 줄"]]
+    assert inspect(doc).ok
+
+
+def test_grid_to_markdown_removes_every_line_break():
+    for br in ("\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x85", " ", " "):
+        assert table_rows(grid_to_markdown([["가", "나"], [f"다{br}라", "마"]])) == [["가", "나"], ["다 라", "마"]]
+
+
+def test_hwp_surrogate_pairs_are_joined(monkeypatch):
+    """syhwp가 한컴 전용 기호를 UTF-16 반쪽 둘로 내놓아 저장할 때 죽던 실문서(통계청 보도자료) 사례."""
+    class Paragraph:
+        def __init__(self, text):
+            self.text = text
+
+    class Table:
+        def grid(self):
+            return [["󰊱 작성 개요", "54"]]
+
+    fake = types.SimpleNamespace(open=lambda path: types.SimpleNamespace(
+        blocks=[Paragraph("󰊵 산업분류별 일자리"), Table(), Paragraph("짝 없는 조각 \udb80")], format="hwp"))
+    monkeypatch.setitem(sys.modules, "syhwp", fake)
+
+    doc = SyhwpParser().parse("보도자료.hwp")
+    doc.markdown().encode("utf-8")  # 저장할 수 있어야 한다
+    assert doc.blocks[0].text == "\U000f02b5 산업분류별 일자리"
+    assert table_rows(doc.blocks[1].text) == [["\U000f02b1 작성 개요", "54"]]
+    assert doc.blocks[2].text == "짝 없는 조각 �"  # 검수가 깨진 글자로 셀 수 있게 남긴다
 
 
 def test_quality_catches_broken_text():

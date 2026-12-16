@@ -15,6 +15,21 @@
       "url": "https://www.ips.or.kr/file/JCR_Korean_Template.docx",
       "name": "JCR_국문_논문_템플릿.docx",
       "why": "학술지 국문 투고 템플릿. 저자·소속 위첨자, 국문초록, 절 제목이 섞인 워드 논문 구조를 시험"
+    },
+    {
+      "url": "https://kasba.or.kr/images/sub/editsubmit_2/KMR_Manuscript_Template_KO.docx",
+      "name": "경영학연구_국문_논문_투고_템플릿.docx",
+      "why": "한국경영학회 국문 투고 템플릿. 투고 정보·초록·본문 절·표가 이어지는 워드 논문 구조 청킹을 시험"
+    },
+    {
+      "url": "https://kasba.or.kr/images/sub/editsubmit_2/%EA%B2%BD%EC%98%81%ED%95%99%EC%97%B0%EA%B5%AC_%EB%85%BC%EB%AC%B8%ED%88%AC%EA%B3%A0%EC%96%91%EC%8B%9D_2026_.hwpx",
+      "name": "경영학연구_논문투고양식_2026.hwpx",
+      "why": "한국경영학회 투고양식 2026년 개정판. 보도자료가 아닌 hwpx에서 번호 목록·편집 기준 글머리표 읽기를 시험"
+    },
+    {
+      "url": "https://kosco.or.kr/homepage/boardMedia/224256",
+      "name": "한국연소학회_초록_양식_2026.docx",
+      "why": "한국연소학회 학술대회 초록 양식. 제목·저자·영문초록이 표 한 칸에 몰린 워드 배치를 시험"
     }
   ]
 }
