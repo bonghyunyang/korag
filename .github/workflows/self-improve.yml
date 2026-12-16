@@ -77,7 +77,8 @@ jobs:
 
       - name: Claude가 고치기 (러너 PC에 로그인된 Claude Code)
         id: fix
-        if: steps.discover.outputs.findings != '0' && runner.environment == 'self-hosted'
+        # 고칠 거리가 0건이어도 돈다 — 출처 넓히기(워드·파워포인트 직링크 찾기)는 매일 한다
+        if: runner.environment == 'self-hosted'
         continue-on-error: true
         timeout-minutes: 90
         env:
@@ -87,7 +88,7 @@ jobs:
           CLAUDE=$(command -v claude || echo "$USERPROFILE/.local/bin/claude.exe")
           "$CLAUDE" --version
           out=realdocs_cache/_results_discovered/claude_run.json
-          { cat .github/self-improve/prompt.md; echo; echo "오늘 고칠 거리는 ${FINDINGS}건이다."; } |
+          { cat .github/self-improve/prompt.md; echo; echo "오늘 고칠 거리는 ${FINDINGS}건이다. 0건이면 코드는 고치지 말고 출처 넓히기와 보고서만 한다."; } |
             "$CLAUDE" -p --output-format json --max-turns 80 --permission-mode acceptEdits \
               --allowedTools "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Bash(python:*),Bash(python3:*),Bash(pip install:*)" \
               > "$out"
