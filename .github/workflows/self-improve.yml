@@ -2,14 +2,15 @@ name: self-improve daily
 
 # 매일 처음 보는 공공 문서(PDF·HWP·HWPX·XLSX·XLS·DOCX·PPTX)를 찾아 korag로 처리한다.
 #   1) 찾기·처리: tests/realdocs/discover.py (정책브리핑·통계청 보도자료 + sources.json)
-#   2) 고칠 거리가 있으면 Claude가 코드를 고치고 재현 테스트를 넣는다 (.github/self-improve/prompt.md)
+#   2) 고칠 거리가 있으면 러너 PC에 로그인된 Claude Code(claude -p)가 코드를 고치고 재현 테스트를 넣는다
+#      (.github/self-improve/prompt.md). API 키·시크릿을 쓰지 않고 PC의 구독 로그인을 쓴다
 #   3) 워크플로가 직접 검증한다: 전체 테스트(개수 줄면 안 됨) · 오늘 문서 재처리(나빠짐 0, 고침 1 이상)
 #      · 고정 실문서 게이트(파싱 예외 0, recall@5 ≥ 90%) · 평가 기준 파일 손대지 않음
 #   4) 다 통과하면 main에 커밋. 하나라도 못 넘으면 main은 그대로 두고 PR로 남긴다
 # 처리한 문서 기록(discovered.jsonl)은 매일 main에 커밋된다 → 다음 날은 다른 문서를 고른다.
 # PyPI 배포는 사람이 한다 (여기서 버전을 올리지 않는다).
 #
-# 필요한 시크릿: ANTHROPIC_API_KEY 또는 CLAUDE_CODE_OAUTH_TOKEN (없으면 2단계를 건너뛰고 기록만 남긴다)
+# 필요한 것: 러너 PC에 claude CLI 설치·로그인 (없으면 2단계가 실패하고 기록만 남긴다)
 # 러너: 정책브리핑·통계청은 해외 IP를 끊는다(GitHub 호스티드 러너에서 RemoteDisconnected 실측).
 #   국내 IP의 셀프호스티드 러너를 달고 저장소 변수 SELF_IMPROVE_RUNNER에 라벨을 JSON으로 넣는다.
 #   예: ["self-hosted", "korea"]  (비어 있으면 ubuntu-latest — 출처가 막혀 찾기 단계에서 실패한다)
@@ -27,7 +28,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  id-token: write
 
 concurrency:
   group: self-improve
@@ -41,7 +41,6 @@ jobs:
       run:
         shell: bash
     env:
-      HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
       PYTHONUTF8: "1"   # 윈도우 러너에서 파이썬 출력이 cp949가 되지 않게
     steps:
       - uses: actions/checkout@v4
@@ -76,21 +75,23 @@ jobs:
         id: discover
         run: python tests/realdocs/discover.py --n "${{ inputs.n || '12' }}"
 
-      - name: Claude가 고치기
+      - name: Claude가 고치기 (러너 PC에 로그인된 Claude Code)
         id: fix
-        if: steps.discover.outputs.findings != '0' && env.HAS_CLAUDE == 'true'
+        if: steps.discover.outputs.findings != '0' && runner.environment == 'self-hosted'
         continue-on-error: true
-        uses: anthropics/claude-code-action@v1
-        with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          prompt: |
-            .github/self-improve/prompt.md 를 읽고 그대로 따른다.
-            오늘 고칠 거리는 ${{ steps.discover.outputs.findings }}건이다.
-          claude_args: >-
-            --max-turns 80
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(python:*),Bash(python3:*),Bash(pip install:*),WebSearch,WebFetch"
+        timeout-minutes: 90
+        env:
+          FINDINGS: ${{ steps.discover.outputs.findings }}
+        run: |
+          unset ANTHROPIC_API_KEY   # 키가 아니라 PC의 로그인(구독)으로 돈다
+          CLAUDE=$(command -v claude || echo "$USERPROFILE/.local/bin/claude.exe")
+          "$CLAUDE" --version
+          out=realdocs_cache/_results_discovered/claude_run.json
+          { cat .github/self-improve/prompt.md; echo; echo "오늘 고칠 거리는 ${FINDINGS}건이다."; } |
+            "$CLAUDE" -p --output-format json --max-turns 80 --permission-mode acceptEdits \
+              --allowedTools "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Bash(python:*),Bash(python3:*),Bash(pip install:*)" \
+              > "$out"
+          python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(d.get('subtype'), '턴', d.get('num_turns')); print((d.get('result') or '')[-3000:]); sys.exit(1 if d.get('is_error') else 0)" "$out"
 
       - name: 바뀐 것 분류
         id: diff
@@ -166,7 +167,7 @@ jobs:
           }
 
           if [ "$CODE" != "1" ]; then
-            echo "코드 변경 없음 → 기록만 커밋 (Claude 실행: ${FIX:-안 함}, 키 있음: $HAS_CLAUDE)"
+            echo "코드 변경 없음 → 기록만 커밋 (Claude 실행: ${FIX:-안 함})"
             log_only
           elif [ "$TESTS" = success ] && [ "$RECHECK" = success ] && [ "$GATES" = success ] && [ -z "$GUARDED" ]; then
             echo "검증 통과 → main에 커밋"

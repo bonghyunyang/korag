@@ -194,7 +194,7 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - **매주 고정 코퍼스 재측정은 처음 보는 문서를 만나지 못한다** → `self-improve.yml`(매일 03:00 KST) 추가.
   `tests/realdocs/discover.py`가 정책브리핑·통계청 보도자료(통계청 게시판 7개)와 `sources.json`에서 처음 보는 첨부를 형식이 섞이게 골라
   문서마다 별도 프로세스·5분 제한으로 처리, 고칠 거리(error·unsupported·empty·warn·timeout)를 뽑는다
-- 고칠 거리가 있으면 Claude(claude-code-action)가 `.github/self-improve/prompt.md`대로 고치고 재현 테스트를 넣는다.
+- 고칠 거리가 있으면 러너 PC에 로그인된 Claude Code(`claude -p`, API 키 없이 구독 로그인)가 `.github/self-improve/prompt.md`대로 고치고 재현 테스트를 넣는다.
   워크플로가 직접 검증(테스트 개수 유지+전부 통과 · 그날 문서 재처리 나빠짐 0·고침 1 이상 · 고정 실문서 게이트 · 평가 기준 파일 불변)해
   통과하면 main 커밋, 아니면 PR. 처리 기록 `discovered.jsonl`은 매일 main에 커밋 → 다음 날 다른 문서. PyPI 배포는 사람이 한다
 - 출처 실측: 정책브리핑 보도자료 80건 첨부 = pdf 78 · hwpx 72 · hwp 11 · docx/xlsx 0. 통계청은 hwp·pdf·hwpx·xlsx·xls.
