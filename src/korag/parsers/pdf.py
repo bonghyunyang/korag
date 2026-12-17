@@ -62,7 +62,7 @@ class OpenDataLoaderParser:
             page = int(n)
             if pages is None or page in pages:
                 blocks.extend(markdown_to_blocks(body, page=page))
-        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+        return ParsedDoc(source=str(path), engine=self.name, blocks=pdfutil.decode_equations(path, blocks))
 
 
 class PyMuPDFParser:
@@ -96,7 +96,7 @@ class PyMuPDFParser:
             meta = item.get("metadata", {})
             page = meta.get("page") or meta.get("page_number") or (order[i] if order else i + 1)
             blocks.extend(markdown_to_blocks(item.get("text", ""), page=int(page)))
-        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+        return ParsedDoc(source=str(path), engine=self.name, blocks=pdfutil.decode_equations(path, blocks))
 
 
 VISION_PROMPT = (

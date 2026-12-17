@@ -1,12 +1,15 @@
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
+from korag import pdfutil
 from korag.chunking import chunk
 from korag.markdown import grid_to_markdown, markdown_to_blocks, table_rows
 from korag.parsers.hwp import SyhwpParser
 from korag.parsers.office import PptxParser
+from korag.parsers.pdf import OpenDataLoaderParser, PyMuPDFParser
 from korag.quality import check_blocks, coverage, inspect
 from korag.retrieval import HybridIndex
 from korag.schema import Block, ParsedDoc
@@ -98,6 +101,85 @@ def test_scan_page_detected():
     doc = ParsedDoc("x.pdf", "e", [])
     report = inspect(doc, raw_text={1: ""}, image_pages={1})
     assert [i.code for i in report.issues] == ["scan_page"]
+
+
+def _eq_pdf(tmp_path, font_name):
+    """사설 영역 글자가 든 작은 PDF. 글꼴 이름만 바꿔 한컴 수식 글꼴인 경우와 아닌 경우를 만든다."""
+    # 수식 m(x,t)=2015 + 뜻을 모르는 코드 하나
+    codes = [0xE0F1, 0xE044, 0xE0FC, 0xE052, 0xE0F8, 0xE045, 0xE047, 0xE035, 0xE03D, 0xE034, 0xE038, 0xE06D]
+    cmap = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n"
+            "1 begincodespacerange <00> <FF> endcodespacerange\n"
+            f"{len(codes)} beginbfchar\n" + "".join(f"<{65 + i:02X}> <{c:04X}>\n" for i, c in enumerate(codes))
+            + "endbfchar endcmap end end").encode()
+    content = b"BT /F1 12 Tf 72 700 Td (" + bytes(65 + i for i in range(len(codes))) + b") Tj ET"
+    widths = " ".join(["600"] * len(codes))
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        (f"<< /Type /Font /Subtype /TrueType /BaseFont /{font_name} /FirstChar 65 /LastChar {64 + len(codes)} "
+         f"/Widths [{widths}] /ToUnicode 6 0 R /FontDescriptor 7 0 R >>").encode(),
+        b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream",
+        (f"<< /Type /FontDescriptor /FontName /{font_name} /Flags 4 /FontBBox [0 0 600 800] /ItalicAngle 0 "
+         "/Ascent 800 /Descent 0 /CapHeight 700 /StemV 80 >>").encode(),
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for n, obj in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % n + obj + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, xref)
+    path = tmp_path / f"{font_name}.pdf"
+    path.write_bytes(out)
+    return str(path), "".join(map(chr, codes))
+
+
+def test_hancom_equation_font_is_decoded(tmp_path):
+    """한컴 수식 글꼴의 글자가 '깨진 글자'로 나오던 실문서(통계청 장래가구추계 PDF) 사례."""
+    pytest.importorskip("pypdfium2")
+    path, raw = _eq_pdf(tmp_path, "ABCDEF+HyhwpEQ")
+    layer = pdfutil.text_layer(path)
+    assert layer[1].strip() == "m(x,t)=2015\ue06d"  # 뜻을 모르는 코드는 남겨 검수가 볼 수 있게 한다
+
+    body = "혼인상태별 전이율을 전이확률로 바꾸어 장래인구를 추계한다. 사망은 로지스틱모형으로 보정하고 연장한다. "
+    blocks = [Block("text", body + raw, 1), Block("table", "|구분|값|\n|---|---|\n|전이율|" + raw[:-1] + "|", 1)]
+    assert "broken_chars" in {i.code for i in check_blocks(blocks, 1)}  # 재현 조건 확인
+    decoded = pdfutil.decode_equations(path, blocks)
+    assert table_rows(decoded[1].text)[1] == ["전이율", "m(x,t)=2015"]
+    assert inspect(ParsedDoc(path, "e", decoded), raw_text={1: body + layer[1]}).ok
+
+
+def test_private_codes_of_other_fonts_stay_broken(tmp_path):
+    """같은 코드라도 다른 글꼴이면 뜻이 다르다 — 바꾸지 않고 검수에 걸리게 둔다."""
+    pytest.importorskip("pypdfium2")
+    path, raw = _eq_pdf(tmp_path, "OtherFont")
+    assert pdfutil.text_layer(path)[1].strip() == raw
+    blocks = pdfutil.decode_equations(path, [Block("text", "정상 글자 " + raw, 1)])
+    assert [i.code for i in check_blocks(blocks, 1)] == ["broken_chars"]
+
+
+@pytest.mark.parametrize("engine", ["opendataloader", "pymupdf"])
+def test_pdf_engines_decode_equation_font(tmp_path, monkeypatch, engine):
+    """두 PDF 엔진 모두 결과를 내놓기 전에 수식 글자를 바꾼다 (엔진은 가짜로 바꿔 끼운다)."""
+    pytest.importorskip("pypdfium2")
+    path, raw = _eq_pdf(tmp_path, "HyhwpEQ")
+    md = f"전이율 {raw[:-1]}"
+    if engine == "opendataloader":
+        def convert(path, output_dir, **kw):
+            (Path(output_dir) / "a.md").write_text(f"<!-- korag-page 1 -->\n{md}", encoding="utf-8")
+
+        monkeypatch.setitem(sys.modules, "opendataloader_pdf", types.SimpleNamespace(convert=convert))
+        doc = OpenDataLoaderParser().parse(path)
+    else:
+        monkeypatch.setitem(sys.modules, "pymupdf", types.SimpleNamespace(set_messages=lambda **kw: None))
+        monkeypatch.setitem(sys.modules, "pymupdf4llm", types.SimpleNamespace(
+            to_markdown=lambda path, **kw: [{"metadata": {"page": 1}, "text": md}]))
+        doc = PyMuPDFParser().parse(path)
+    assert [b.text for b in doc.blocks] == ["전이율 m(x,t)=2015"]
 
 
 def test_replace_pages_keeps_order():
