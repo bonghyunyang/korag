@@ -85,6 +85,16 @@
       "url": "https://www.kli.re.kr/boardDownload.es?bid=0011&list_no=149640&seq=1",
       "name": "2026_KLI_노동통계_4_근로자생활.xlsx",
       "why": "한국노동연구원 노동통계 2026년판 근로자생활 편. 시트 42개 중 법 조항·개정 내용처럼 한 칸에 줄바꿈 섞인 긴 글이 들어간 글 위주 표가 있어, 엑셀 표 칸 안 긴 글과 줄바꿈 처리를 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261001433&bbs_seq=20261000866&bbs_id=LOCAL5",
+      "name": "2026_10월_사업체노동력조사_조사표_관공서.xlsx",
+      "why": "고용노동부 조사표를 엑셀로 그린 서식. 57열 모눈 위에 병합 칸 211곳으로 기입란을 짠 시트와 그림만 있는 뒷장이 있어, 숫자 표가 아닌 서식형 엑셀 읽기를 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261001431&bbs_seq=20261000866&bbs_id=LOCAL5",
+      "name": "2026_10월_사업체노동력조사_조사표_관공서.hwpx",
+      "why": "같은 조사표의 한글판. 보도자료가 아닌 hwpx에서 표 14개짜리 기입 서식과 바탕쪽·그림 읽기를 시험하고, 같은 내용의 엑셀판과 결과를 견줄 수 있음"
     }
   ]
 }
