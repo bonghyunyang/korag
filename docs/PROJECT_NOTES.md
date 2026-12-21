@@ -206,6 +206,20 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
   ② `bash`가 WSL의 bash.exe로 잡힘 → run-hidden.vbs가 Git Bash를 PATH 앞에 둔다. 같은 PC의 `C:\actions-runner`는 pickle-calling용 별개 러너
 - 미해결: 통계청 xls의 2줄 머리행(가로 병합 없이 가운데 정렬만 된 "인구 | | ") — 머리행 합치기는 아직 안 함
 
+### 로컬 OCR fallback (12-21)
+
+- "비전 없으면 반쪽짜리"라는 지적 → `parsers/ocr.py`에 OCR 규격(`name`·`available()`·`read(png) -> str`)과 등록부(`register_ocr`),
+  OCR을 PDF 엔진처럼 끼우는 `OcrParser`. `ingest(ocr=...)`는 "auto"(기본)·이름·객체·함수·False를 받는다
+- PDF 순서: opendataloader → pymupdf → **ocr** → vision. OCR이 먼저 고치고 남은 쪽만 비전. `engines=`를 주면 그대로(덧붙이지 않음)
+- 엔진 선택: RapidOCR 3.10 + onnxruntime + 한국어 PP-OCRv5 mobile. **torch 불필요**(예전 하네스는 PP-OCRv4 torch를 썼다).
+  `Global.use_cls`(방향 분류)를 켜면 가로 한글 줄을 뒤집어 읽어 쓰레기가 나와서 끈다. 새 venv 설치 약 316MB, 한국어 모델 13MB는 첫 사용 때 받음
+- 함정 발견: rapidocr를 깔면 **pymupdf4llm이 자기 OCR(영어·중국어)을 몰래 돌린다.** 2.3판에서는 한국어 스캔이 `2010 2.1.`로 나와
+  검수를 통과해 버렸고(한자가 없어 wrong_script에도 안 걸림) korag OCR까지 차례가 안 왔다 → `PyMuPDFParser`에서 `use_ocr=False`
+- 표 칸만 어긋난 쪽(table_ragged)은 OCR에 넘기지 않는다 — 글은 잘 읽은 쪽이라 OCR로 바꾸면 표가 평문이 된다
+- 실측(자바+opendataloader): 산업활동동향 0.989→1.00(p.5 인포그래픽), 일자리행정통계 부채 0.983→1.00(p.3 요약 그림)
+- 자가개선 루프: OCR·비전 없는 환경의 scan_page만 남은 문서는 "환경 한계"로 따로 센다(discover.py `env_limit`).
+  날짜별 기록은 `docs/self-improve-log.md`(자동 생성, 원천: discovered.jsonl + self_improve_runs.jsonl). README에는 고정 링크만
+
 ## 11. 참고 링크
 
 - OpenDataLoader PDF: https://github.com/opendataloader-project/opendataloader-pdf

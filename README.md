@@ -49,7 +49,7 @@ If **"Korean documents + RAG + repeated operation"** all apply to you, this is y
 | In-house document chatbot developers | Broken parses silently enter the vector DB; only the answers get weird | Per-page inspection score + automatic retry — feeding garbage unknowingly becomes structurally impossible |
 | Public-sector / government SI developers | Foreign tools choke on HWP/HWPX; air-gapped networks rule out APIs | HWP5, HWPX and HWPML support + everything runs without any model (vision is optional) |
 | Legal tech / regulation Q&A | Splitting mid-article kills source attribution | Article-aware chunking (recognizes 제N조의M) + `[document > chapter > article]` path metadata |
-| Scanned IR / contract analysis | Feeding whole documents to a vision model is a cost bomb | Detects scanned pages and sends only those to vision (measured: 1 page out of a 92-page document) |
+| Scanned IR / contract analysis | Feeding whole documents to a vision model is a cost bomb | Detects scanned pages and sends only those to a free local OCR first, then to vision (measured: 1 page out of a 92-page document) |
 | RAG instructors & students | Classes use .md files; the real world uses PDF/HWP | `korag eval` turns per-engine accuracy into numbers you can show |
 
 ### When you should NOT use it
@@ -63,7 +63,8 @@ If **"Korean documents + RAG + repeated operation"** all apply to you, this is y
 ```bash
 pip install "korag[all]"        # everything: PDF, HWP, Office, Korean morphology
 pip install "korag[hwp]"        # or pick what you need: pdf, hwp, office, ko
-korag doctor                    # see which engines are ready
+pip install "korag[ocr]"        # optional: free local Korean OCR for scanned PDF pages (no torch)
+korag doctor                    # see which engines (and OCR engines) are ready
 ```
 
 The default PDF engine (OpenDataLoader PDF) requires Java 11+. The core depends only on
@@ -131,6 +132,64 @@ lands in `summary()` — the no-silent-failure rule, applied at scale. Hand-roll
 tend to end up as `except: continue`, which silently drops documents; this is the
 alternative that doesn't.
 
+### Scanned pages without any model: local OCR (`korag[ocr]`)
+
+```bash
+pip install "korag[ocr]"   # RapidOCR + onnxruntime (Apache-2.0 / MIT), Korean PP-OCRv5 model, no torch
+```
+
+```python
+result = ingest("보도자료.pdf")                 # ocr="auto" is the default: uses an installed OCR engine
+result = ingest("보도자료.pdf", ocr="rapidocr")  # pick by name (raises if it is not installed)
+result = ingest("보도자료.pdf", ocr=False)       # turn it off
+```
+
+- Only pages that **failed inspection** (scan-only page, broken glyphs, missing text …) are rendered
+  and read by OCR. Pages that passed are never touched. Pages whose only problem is a misaligned
+  table are not given to OCR (it would flatten the table into plain text).
+- The log says which OCR engine fixed how many pages: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`.
+- With no OCR package installed, behaviour is exactly as before: the scan page is flagged (`scan_page`).
+- The Korean recognition model (~13 MB) is downloaded by rapidocr the first time it reads a page,
+  so run it once where the network is available before moving to an air-gapped machine.
+- PyMuPDF4LLM's own built-in OCR (English/Chinese) is switched off inside korag: it was turning
+  Korean scans into garbage like `2010 2.1.` that passed inspection and blocked the Korean OCR.
+
+Measured on two real government press releases (one image-only page each; Java + opendataloader;
+the pages are an infographic and a chart summary):
+
+| Document | OCR off | `ocr="auto"` (rapidocr) |
+|---|---|---|
+| Statistics Korea, Oct 2026 industrial activity (press release, PDF) | score 0.989 · `scan_page` p.5 · 15,872 Hangul chars | score **1.00** · no issues · 15,973 chars |
+| Statistics Korea, 2021 wage-worker debt (PDF) | score 0.983 · `scan_page` p.3 · 14,646 chars | score **1.00** · no issues · 14,844 chars |
+
+The numbers inside the infographic (e.g. `3.6%감소`, `6.5%`, `0.4p 하락`) are read; reading order on
+infographic pages is rough and white-on-color titles can be missed.
+
+**Plug in any OCR engine.** Anything with `name`, `available()` and `read(png) -> str` works,
+and so does a plain function:
+
+```python
+from korag import ingest, register_ocr
+
+def my_ocr(png: bytes) -> str:          # e.g. call your in-house OCR server
+    return requests.post(OCR_URL, data=png).text
+
+result = ingest("스캔.pdf", ocr=my_ocr)  # one-off
+register_ocr(my_ocr, name="inhouse")     # or register it: ocr="inhouse", and ocr="auto" can pick it
+```
+
+**Order of engines for PDF pages that fail inspection:**
+
+```
+opendataloader → pymupdf → ocr (free, local) → vision (paid model, last resort)
+```
+
+- OCR fixes what it can first; only the pages still failing go to `vision=` (saves cost).
+  Passing only `vision=` works exactly as before.
+- `engines=[...]` is used verbatim: `ocr` and `vision` are **not** appended. To include OCR in a
+  custom list, add `OcrParser(engine)` from `korag.parsers`.
+- CLI: `korag parse 문서.pdf --ocr none` (default `auto`).
+
 ### Scans & charts: attach a vision model
 
 ```python
@@ -192,6 +251,7 @@ route → parse → inspect ─┬─ pass ──────────→ chu
 |---|---|---|---|
 | PDF | OpenDataLoader PDF | Apache-2.0 | Default. Requires Java |
 | PDF | PyMuPDF4LLM | **AGPL-3.0** | Optional: `pip install "korag[pymupdf]"` |
+| PDF (scanned pages) | RapidOCR + onnxruntime | Apache-2.0, MIT | Optional: `pip install "korag[ocr]"`. Korean PP-OCRv5 model, only for pages that failed inspection |
 | PDF | vision model | - | Only when you pass `vision=` |
 | HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion |
 | HWPML (.hwp/.hml) | built-in adapter | - | XML files produced by law.go.kr "Save as HWP"; automatic fallback when syhwp rejects |
@@ -204,6 +264,8 @@ Adding an engine means implementing a single `parse(path, pages)`:
 from korag.parsers import register
 register(MyParser(), order={".pdf": 0})   # try first for PDFs
 ```
+
+OCR engines have their own, smaller interface (`read(png) -> str`) and registry: `register_ocr` (see above).
 
 ## Numbers, not vibes
 
@@ -246,6 +308,17 @@ When something breaks, Claude fixes the code and adds a regression test; the cha
 gates above all pass. Otherwise it is left as a pull request for review. Every processed
 document is logged in `tests/realdocs/discovered.jsonl`.
 
+**Daily run history** (documents processed per day, status, issues, what was fixed, new sources,
+test counts) is generated automatically and kept on one page instead of in this README:
+**[docs/self-improve-log.md](https://github.com/bonghyunyang/korag/blob/main/docs/self-improve-log.md)**.
+
+Fixed by the loop so far (from its reports in the git history): PPTX tables breaking on in-cell
+line breaks (`\v`), an HWP crash on UTF-16 surrogate pairs emitted for Hancom-only symbols,
+Hancom equation-font (`HyhwpEQ`) glyphs in PDFs coming out as broken characters, and (by a
+human, from a loop report) retrying downloads when a certificate error arrives wrapped in `URLError`.
+Scan-only pages without OCR or vision are now reported as an *environment limit*, not as something
+to fix. At this OCR release the suite has 73 tests.
+
 ## Honest limitations
 
 Things you should know before you use it.
@@ -257,7 +330,10 @@ Things you should know before you use it.
   Measured: 95.3% cross-coverage on a document with 1,343 merged cells.
 - Numbers inside **chart images on text-bearing pages** are not read by default. Turn on
   `describe_images=True` (extra cost).
-- **Images inside HWP/DOCX/PPTX** are not read (placeholder only). Vision currently covers PDF pages only.
+- **Scanned PDF pages** are recovered by the optional local OCR (`korag[ocr]`), but a small mobile
+  OCR model has limits: earlier measurements on low-resolution two-column scans were not good
+  enough for retrieval, and infographic pages come out in rough reading order. Use `vision=` for those.
+- **Images inside HWP/DOCX/PPTX** are not read (placeholder only). OCR and vision currently cover PDF pages only.
 - HWP and DOCX have no page numbers.
 - The built-in retriever (`HybridIndex`) is for tests and demos.
 - On law.go.kr, **"Save as HWPX" exports less content than "Save as HWP"** (supplementary

@@ -17,7 +17,7 @@ AI에 들어가기 전에 "제대로 읽혔는가"를 쪽마다 검수하고, �
 - 사내 문서 챗봇 (깨진 파싱이 조용히 들어가는 사고 차단)
 - 공공기관·폐쇄망 (HWP5·HWPX·HWPML, 모델 없이 전부 동작)
 - 리걸테크 (제N조의M 조문 청킹 + `[문서 > 장 > 조]` 경로)
-- 스캔 문서 분석 (떨어진 쪽만 비전 호출 — 92쪽 중 1쪽 실측)
+- 스캔 문서 분석 (떨어진 쪽만 무료 로컬 OCR → 그래도 안 되면 비전 호출 — 92쪽 중 1쪽 실측)
 
 **쓰지 마세요**:
 
@@ -29,7 +29,8 @@ AI에 들어가기 전에 "제대로 읽혔는가"를 쪽마다 검수하고, �
 
 ```bash
 pip install "korag[all]"   # 필요한 것만: pdf, hwp, office, ko
-korag doctor               # 엔진 준비 상태 확인 (PDF 기본 엔진은 자바 11+ 필요)
+pip install "korag[ocr]"   # 선택: 스캔 쪽을 읽는 무료 로컬 한국어 OCR (torch 없음)
+korag doctor               # 엔진·OCR 준비 상태 확인 (PDF 기본 엔진은 자바 11+ 필요)
 ```
 
 ```python
@@ -43,6 +44,45 @@ for chunk in result.chunks: ...          # RAG에 넣을 조각
 result = ingest("스캔공문.pdf", vision=chat_model)                      # 떨어진 쪽만 재독
 result = ingest("보고서.pdf", vision=chat_model, describe_images=True)  # 차트 속 숫자까지
 ```
+
+### 모델 없이 스캔 쪽 읽기: 로컬 OCR (`korag[ocr]`)
+
+```python
+result = ingest("보도자료.pdf")                 # 기본 ocr="auto": 설치된 OCR이 있으면 씀
+result = ingest("보도자료.pdf", ocr="rapidocr")  # 이름으로 (없으면 오류)
+result = ingest("보도자료.pdf", ocr=False)       # 끄기
+```
+
+- 검수에 걸린 쪽(그림만 있는 쪽·깨진 글자·누락 등)만 그림으로 떠서 OCR로 읽습니다. 통과한 쪽은 건드리지 않고,
+  표 칸만 어긋난 쪽은 OCR에 넘기지 않습니다(표가 평문으로 납작해지므로).
+- 로그에 어떤 OCR이 몇 쪽을 고쳤는지 남습니다: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`
+- OCR 패키지가 없으면 예전과 똑같이 `scan_page` 경고만 남습니다.
+- 한국어 인식 모델(약 13MB)은 처음 읽을 때 rapidocr가 내려받습니다. 폐쇄망에 들고 가기 전에 인터넷 되는 곳에서 한 번 돌려 두세요.
+
+실측 (정부 보도자료 PDF 2개, 그림 한 장짜리 쪽이 하나씩):
+
+| 문서 | OCR 끔 | `ocr="auto"` |
+|---|---|---|
+| 2026년 10월 산업활동동향 | 0.989 · p.5 `scan_page` · 한글 15,872자 | **1.00** · 문제 없음 · 15,973자 |
+| 2021년 일자리행정통계 임금근로자 부채 | 0.983 · p.3 `scan_page` · 14,646자 | **1.00** · 문제 없음 · 14,844자 |
+
+**OCR 갈아 끼우기** — `name`·`available()`·`read(png) -> str`만 있으면 되고, 함수 하나도 됩니다:
+
+```python
+from korag import ingest, register_ocr
+
+def my_ocr(png: bytes) -> str:          # 예: 사내 OCR 서버 호출
+    return requests.post(OCR_URL, data=png).text
+
+ingest("스캔.pdf", ocr=my_ocr)            # 한 번만
+register_ocr(my_ocr, name="inhouse")     # 등록하면 ocr="inhouse", ocr="auto"로도 고름
+```
+
+**순서 정책** (PDF에서 검수에 걸린 쪽): `opendataloader → pymupdf → ocr(무료·로컬) → vision(유료 모델, 마지막)`
+
+- OCR이 먼저 고치고 남은 쪽만 비전이 맡습니다(비용 절감). `vision=`만 줘도 예전처럼 동작합니다.
+- `engines=[...]`를 직접 주면 그 목록만 씁니다(ocr·vision을 덧붙이지 않음). OCR을 넣으려면 `korag.parsers.OcrParser(엔진)`을 목록에 넣습니다.
+- 명령줄: `korag parse 문서.pdf --ocr none` (기본 `auto`)
 
 LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 폴더 통째로는 `ingest_many("폴더/")` — 한 파일 실패가 전체를 안 멈추고,
@@ -71,11 +111,21 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 깨지는 곳이 나오면 Claude가 코드를 고치고 재현 테스트를 넣고, 전체 테스트·그날 문서 재처리·위 고정 게이트를
 모두 통과할 때만 main에 커밋됩니다. 못 넘으면 PR로 남습니다. 처리한 문서는 `tests/realdocs/discovered.jsonl`에 쌓입니다.
 
+**날짜별 실행 기록**(처리 문서 수·상태·문제·고친 것·새 출처·테스트 수)은 이 README에 매번 적지 않고 자동으로 만들어지는
+한 페이지에 쌓입니다: **[docs/self-improve-log.md](https://github.com/bonghyunyang/korag/blob/main/docs/self-improve-log.md)**
+
+지금까지 루프가 고친 것(git 이력의 루프 보고 기준): 파워포인트 표 칸 안 줄바꿈(`\v`)에서 표가 깨지던 것,
+한컴 전용 기호의 UTF-16 반쪽 두 개 때문에 HWP 처리가 죽던 것, PDF의 한컴 수식 글꼴(`HyhwpEQ`) 글자가 깨진 글자로
+나오던 것, 그리고 루프 보고를 보고 사람이 고친 `URLError`로 감싸인 인증서 오류 재시도. OCR·비전 없이 생기는 스캔 쪽 경고는
+이제 "고칠 거리"가 아니라 "환경 한계"로 따로 집계됩니다. 이번 OCR 업데이트 시점 테스트는 73개입니다.
+
 ## 한계 (정직하게)
 
 - 검수는 규칙 기반 — 아는 실패 유형만 잡음. 쓰면서 규칙이 늘어나는 구조
 - HWP 병합 셀은 칸이 밀릴 수 있음 (병합셀 1,343개 문서에서 95.3% 실측)
-- HWP·오피스 안의 그림 내용은 안 읽음 (비전은 현재 PDF만)
+- 스캔 쪽은 로컬 OCR(`korag[ocr]`)로 읽히지만 작은 모바일 모델이라 한계가 있음 — 저화질 2단 스캔은 검색에 쓸 만큼
+  안 나왔고(이전 실측), 인포그래픽은 읽는 순서가 거칠고 색 바탕의 흰 제목을 놓치기도 함. 이럴 땐 `vision=`
+- HWP·오피스 안의 그림 내용은 안 읽음 (OCR·비전은 현재 PDF만)
 - law.go.kr은 HWPX 저장보다 **.hwp 저장이 더 완전** (부칙·별표 — 원본 차이)
 - v0.1, 유지보수자 1명. 대신 소스 ~50KB라 하루면 다 읽히고 Apache-2.0이라 포크 가능
 
