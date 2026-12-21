@@ -310,6 +310,13 @@ When something breaks, Claude fixes the code and adds a regression test; the cha
 gates above all pass. Otherwise it is left as a pull request for review. Every processed
 document is logged in `tests/realdocs/discovered.jsonl`.
 
+The loop's runner processes and verifies with the local Korean OCR (`korag[ocr]`, `ocr="auto"`) and
+Gemini vision (`vision=`, when the `GOOGLE_API_KEY` secret is set) switched on: OCR reads failing pages
+first, vision only what is still left, and the fixed-corpus gate in the loop runs the same way. Each
+finding records `ocr`, `vision` and the graph `log`, so a `scan_page` that remains even with OCR and
+vision on is treated as something to fix (or, if the log shows a vision API error, reported as a
+transient failure). The weekly fixed-corpus run above stays local-only (`--no-vision`) as the baseline.
+
 **Daily run history** (documents processed per day, status, issues, what was fixed, new sources,
 test counts) is generated automatically and kept on one page instead of in this README:
 **[docs/self-improve-log.md](https://github.com/bonghyunyang/korag/blob/main/docs/self-improve-log.md)**.
@@ -319,8 +326,8 @@ line breaks (`\v`), an HWP crash on UTF-16 surrogate pairs emitted for Hancom-on
 Hancom equation-font (`HyhwpEQ`) glyphs in PDFs coming out as broken characters, and (by a
 human, from a loop report) retrying downloads when a certificate error arrives wrapped in `URLError`.
 The loop also widens its own sources every day (DOCX, PPTX and XLSX links from public institutions
-and academic societies, added to `tests/realdocs/sources.json`). Scan-only pages without OCR or vision
-are now reported as an *environment limit*, not as something to fix. At this OCR release the suite has 74 tests.
+and academic societies, added to `tests/realdocs/sources.json`). Scan-only pages are reported as an
+*environment limit* (not something to fix) only in an environment with neither OCR nor vision.
 
 ## Honest limitations
 

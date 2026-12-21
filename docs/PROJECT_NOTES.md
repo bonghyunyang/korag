@@ -222,6 +222,20 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - 품질 기준(12-21): 땜빵 금지·고친 버그와 불변 조건은 회귀·속성 테스트로·반례 끝까지·중복 코드 덜기·실측 결과만 보고.
   `CLAUDE.md`와 루프 프롬프트(`.github/self-improve/prompt.md`) 둘 다에 넣었다
 
+### 자가개선 루프에 OCR·비전 연결 (12-21)
+
+- 결정: 러너 설치를 `pip install -e ".[dev,ocr]" pymupdf4llm`으로(러너에서만, `ocr`은 계속 선택 extras — `dev`·`all`에 넣지 않음).
+  `[ocr]`이 끌어오는 `certifi`·`tqdm`(MPL-2.0)은 그대로 둔다
+- 결정: "무조건 비전도" → 작업 env에 `GOOGLE_API_KEY` 시크릿. `tests/realdocs/vision_env.py`의 `auto_vision()`이 키(환경변수 → 레지스트리)가
+  있으면 `gemini_vision`, 없으면 None. `discover.py`(찾기·`--recheck`의 `--one` 자식)와 `run_ingest.py`가 이것을 `ingest(vision=)`에 넘긴다.
+  row에 `"vision": "gemini"`, `discovered.jsonl`에도 남긴다. 새 헬퍼·`gemini_vision.py`는 루프가 못 고치게 guarded 목록에 넣음
+- 환경 한계의 뜻을 좁힘: OCR도 비전도 없을 때만. 켜고도 남은 `scan_page`는 고칠 거리 — 단 `log`에 `vision: 실패 (HTTPError ...)`면
+  코드를 고치지 않고 일시 오류로 보고(프롬프트)
+- 고정 게이트: 루프의 검증 3은 OCR·비전 포함, 주간 `realdocs.yml`은 기준선 유지를 위해 `run_ingest.py --no-vision`(·`[ocr]` 미설치)
+- 고친 것: `gemini_vision._key()`가 리눅스·맥에서 `reg` 명령이 없어 FileNotFoundError로 죽던 것 → `find_key()`가 None을 돌려준다(테스트로 고정)
+- 실측(PC, 2021 일자리행정통계 부채 PDF, 자바 없이 pymupdf): `ocr=False, vision=gemini`면 p.3 `vision: [3]쪽 다시 읽음 → [3]쪽 교체`,
+  점수 0.983 → 1.000. 하네스 경로(`discover.py --one`)는 OCR이 먼저 p.3를 고쳐 비전 호출 없이 1.00
+
 ## 11. 참고 링크
 
 - OpenDataLoader PDF: https://github.com/opendataloader-project/opendataloader-pdf

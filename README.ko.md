@@ -112,14 +112,19 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 깨지는 곳이 나오면 Claude가 코드를 고치고 재현 테스트를 넣고, 전체 테스트·그날 문서 재처리·위 고정 게이트를
 모두 통과할 때만 main에 커밋됩니다. 못 넘으면 PR로 남습니다. 처리한 문서는 `tests/realdocs/discovered.jsonl`에 쌓입니다.
 
+루프 러너는 로컬 한국어 OCR(`korag[ocr]`, `ocr="auto"`)과 Gemini 비전(`vision=`, 저장소 시크릿 `GOOGLE_API_KEY`가 있을 때)을
+켜고 처리·검증합니다. OCR이 검수에 걸린 쪽을 먼저 읽고 남은 쪽만 비전이 읽으며, 루프 안의 고정 실문서 게이트도 같은 방식으로 돕니다.
+고칠 거리마다 `ocr`·`vision`·그래프 `log`가 남아서, OCR·비전을 켜고도 남은 `scan_page`는 고칠 거리로 다룹니다
+(로그에 비전 API 오류가 찍혔으면 코드를 고치지 않고 일시 오류로 보고). 주간 고정 코퍼스 측정은 기준선으로 로컬 전용(`--no-vision`) 그대로입니다.
+
 **날짜별 실행 기록**(처리 문서 수·상태·문제·고친 것·새 출처·테스트 수)은 이 README에 매번 적지 않고 자동으로 만들어지는
 한 페이지에 쌓입니다: **[docs/self-improve-log.md](https://github.com/bonghyunyang/korag/blob/main/docs/self-improve-log.md)**
 
 지금까지 루프가 고친 것(git 이력의 루프 보고 기준): 파워포인트 표 칸 안 줄바꿈(`\v`)에서 표가 깨지던 것,
 한컴 전용 기호의 UTF-16 반쪽 두 개 때문에 HWP 처리가 죽던 것, PDF의 한컴 수식 글꼴(`HyhwpEQ`) 글자가 깨진 글자로
 나오던 것, 그리고 루프 보고를 보고 사람이 고친 `URLError`로 감싸인 인증서 오류 재시도. 루프는 매일 출처도 넓힙니다
-(공공기관·학회의 DOCX·PPTX·XLSX 직링크를 `tests/realdocs/sources.json`에 추가). OCR·비전 없이 생기는 스캔 쪽 경고는
-이제 "고칠 거리"가 아니라 "환경 한계"로 따로 집계됩니다. 이번 OCR 업데이트 시점 테스트는 74개입니다.
+(공공기관·학회의 DOCX·PPTX·XLSX 직링크를 `tests/realdocs/sources.json`에 추가). 스캔 쪽 경고가 "고칠 거리"가 아니라
+"환경 한계"로 따로 집계되는 것은 OCR도 비전도 없는 환경일 때뿐입니다.
 
 ## 한계 (정직하게)
 
