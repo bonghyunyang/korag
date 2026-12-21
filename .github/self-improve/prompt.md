@@ -12,11 +12,16 @@
 
 상태 뜻: `error` 처리 중 예외 · `unsupported` 엔진 없는 형식 · `empty` 읽힌 글자가 거의 없음 · `warn` 검수 실패 · `timeout` 시간 초과
 
+**환경 한계 — 고칠 거리 아님**: OCR·비전 모델이 없는 환경에서 그림만 있는 쪽(`scan_page`) 경고만 남은 문서는
+`findings.json`에 들어 있지 않고 `findings.md`의 "환경 한계" 절에만 따로 보인다. 경고는 맞게 뜬 것이고
+`pip install "korag[ocr]"`(로컬 OCR)이나 `vision=`이 있으면 읽힌다. 이것은 고치지 말고, 보고서의 "못 고친 것"에도 넣지 않는다.
+
 ## 하는 방법
 
 - 고칠 거리마다 원인을 직접 확인한다. 원본을 파이썬으로 열어 보고, 뽑힌 결과와 비교한다.
-- **korag 코드로 고칠 수 있는 것만 고친다.** 스캔본이라 비전 모델이 있어야 하는 것, 원본 자체가 손상된 것,
-  출처 사이트 문제는 고치지 말고 보고서에 이유만 적는다.
+- **korag 코드로 고칠 수 있는 것만 고친다.** 원본 자체가 손상된 것, 출처 사이트 문제는 고치지 말고 보고서에 이유만 적는다.
+  OCR이 켜져 있었는데도(`findings.json`의 `ocr` 값이 있음) `scan_page`가 남았다면 OCR이 못 읽은 것이다.
+  OCR 결과(`<파일이름>.md`)를 보고 korag 쪽(`src/korag/parsers/ocr.py`의 줄 묶기 등)으로 나아질 수 있을 때만 고친다.
 - 엔진이 없는 형식은 이미 있는 라이브러리를 감싸는 어댑터로 붙인다 (`src/korag/parsers/` 규격, `pyproject.toml` extras에 의존성 추가).
   라이선스가 Apache·MIT·BSD 계열인지 확인한다.
 - 고친 것마다 **재현 테스트를 `tests/`에 넣는다.** 테스트 문서는 `tests/conftest.py`처럼 그 자리에서 만든다. 실문서 파일을 저장소에 넣지 않는다.
@@ -33,6 +38,8 @@ python tests/realdocs/discover.py --recheck      # 오늘 문서가 나아졌는
 
 - `.github/` 아래 파일 수정
 - 평가 기준 수정: `tests/realdocs/`의 `bench_qa.py`·`download.py`·`run_ingest.py`·`discover.py`·`eval_cases.json`·`manifest.json`
+- 기록 파일 손으로 고치기: `docs/self-improve-log.md`·`tests/realdocs/self_improve_runs.jsonl`·`tests/realdocs/self_improve_log.py`
+  (워크플로가 실행이 끝난 뒤 자동으로 다시 만든다. README에 그날 숫자를 적지 않는다)
 - 기존 테스트 삭제·skip·기준 완화
 - `pyproject.toml`의 `version` 변경 (PyPI 배포는 사람이 한다)
 - `git commit`·`git push` (워크플로가 검증한 뒤 커밋한다)

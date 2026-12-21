@@ -9,6 +9,8 @@
 - 이미 처리한 URL은 tests/realdocs/discovered.jsonl에 남겨 두고 다시 고르지 않는다 → 매일 새 문서
 - 문서 하나는 별도 프로세스에서 제한 시간 안에 처리한다 (멈추거나 죽어도 나머지는 계속)
 - 결과: realdocs_cache/_results_discovered/ (findings.json, findings.md, 문서별 .md)
+- 환경 한계: OCR·비전이 없는 환경에서 그림만 있는 쪽(scan_page) 경고만 남은 문서는 korag 코드로 고칠 일이 아니다.
+  discovered.jsonl에는 사실대로(warn) 남기되 env_limit 표시를 붙이고, 고칠 거리에서는 뺀다
 """
 import argparse
 import datetime as dt
@@ -161,15 +163,29 @@ def pick(cands: list[dict], n: int, seen: set[str], rng: random.Random) -> list[
 
 # ── 처리 ───────────────────────────────────────────────────────
 
+NON_SEVERE = {"table_sparse"}  # 검수에서 경고만 하는 문제 (quality.py의 severe=False)
+
+
+def env_limit(row: dict) -> bool:
+    """OCR·비전이 없어 그림만 있는 쪽을 못 읽은 것뿐인가 → 환경 한계 (고칠 거리 아님).
+
+    OCR이 있었는데도 scan_page가 남았으면 OCR이 못 읽은 것이므로 고칠 거리로 둔다.
+    """
+    if row.get("status") != "warn" or row.get("ocr"):
+        return False
+    return set(row.get("issues") or []) - NON_SEVERE == {"scan_page"}
+
+
 def process_one(path: str) -> dict:
     """문서 하나를 korag로 처리하고 결과를 요약한다 (자식 프로세스에서 실행)."""
     import traceback
 
     from korag import ingest
-    from korag.parsers import NoEngineError
+    from korag.parsers import NoEngineError, resolve_ocr
 
     p = Path(path)
     t0 = time.time()
+    ocr = resolve_ocr("auto")  # ingest 기본값과 같은 OCR (없으면 None)
     try:
         res = ingest(p)
     except NoEngineError as e:
@@ -196,6 +212,7 @@ def process_one(path: str) -> dict:
         "bad_pages": sorted(x for x in res.report.bad_pages if x is not None),
         "chunks": len(res.chunks), "tables": sum(1 for c in res.chunks if c.meta.get("kind") == "table"),
         "hangul_chars": hangul, "log": res.log[-20:], "sec": round(time.time() - t0, 1),
+        "ocr": ocr.name if ocr else None,
     }
 
 
@@ -218,16 +235,26 @@ def safe_name(name: str) -> str:
 
 
 def write_reports(rows: list[dict], title: str) -> list[dict]:
-    findings = [r for r in rows if r["status"] != "ok"]
+    for r in rows:
+        if env_limit(r):
+            r["env_limit"] = True
+    findings = [r for r in rows if r["status"] != "ok" and not r.get("env_limit")]
+    limits = [r for r in rows if r.get("env_limit")]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "findings.json").write_text(json.dumps(findings, ensure_ascii=False, indent=1), encoding="utf-8")
     (OUT / "all.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    lines = [f"## {title}", "", f"처리 {len(rows)}건 · 고칠 거리 {len(findings)}건", "",
+    lines = [f"## {title}", "", f"처리 {len(rows)}건 · 고칠 거리 {len(findings)}건 · 환경 한계 {len(limits)}건(고칠 거리 아님)", "",
              "| 상태 | 형식 | 출처 | 파일 | 엔진 | 조각 | 문제 |", "|---|---|---|---|---|---|---|"]
     for r in rows:
         prob = ",".join(r.get("issues") or []) or (r.get("error") or "")[:80].replace("|", "/")
-        lines.append(f"| {r['status']} | {r['ext']} | {r['source']} | {r['name'][:50]} | "
+        status = r["status"] + (" (환경 한계)" if r.get("env_limit") else "")
+        lines.append(f"| {status} | {r['ext']} | {r['source']} | {r['name'][:50]} | "
                      f"{r.get('engine', '-')} | {r.get('chunks', '-')} | {prob or '-'} |")
+    if limits:
+        lines += ["", "### 환경 한계 — 고칠 거리 아님", "",
+                  "OCR·비전 모델이 없는 환경이라 그림만 있는 쪽(scan_page)을 못 읽었다. 경고는 맞게 뜬 것이다.",
+                  '`pip install "korag[ocr]"`(로컬 OCR)나 `vision=`이 있으면 읽힌다. 코드로 고칠 일이 아니다.', ""]
+        lines += [f"- {r['name'][:80]} — {r.get('bad_pages') or ''}쪽 scan_page" for r in limits]
     md = "\n".join(lines) + "\n"
     (OUT / "findings.md").write_text(md, encoding="utf-8")
     print(md)
@@ -287,9 +314,10 @@ def discover(n: int, seed: int) -> int:
     findings = write_reports([r for r in rows if r["status"] not in ("download", "skipped")], f"새 문서 처리 결과 ({day})")
     with LOG.open("a", encoding="utf-8", newline="\n") as f:
         for r in rows:
-            keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error")}
+            keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error",
+                                          "ocr", "env_limit")}
             f.write(json.dumps({k: v for k, v in keep.items() if v not in (None, [])}, ensure_ascii=False) + "\n")
-    set_output(processed=len(rows), findings=len(findings))
+    set_output(processed=len(rows), findings=len(findings), env_limit=sum(1 for r in rows if r.get("env_limit")))
     return 0
 
 
@@ -300,8 +328,11 @@ def recheck() -> int:
     fixed, worse, rows = 0, 0, []
     for b in before:
         a = {**b, **run_isolated(Path(b["path"]))}
+        a.pop("env_limit", None)
+        if env_limit(a):  # 고칠 수 있는 문제는 다 고치고 스캔 쪽 경고만 남았다 → 고친 것으로 센다
+            a["env_limit"] = True
         rows.append(a)
-        fixed += a["status"] == "ok"
+        fixed += a["status"] == "ok" or bool(a.get("env_limit"))
         worse += rank[a["status"]] > rank[b["status"]]
         print(f"{b['status']:>11} → {a['status']:<11} {b['name'][:60]}")
     (OUT / "recheck.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
