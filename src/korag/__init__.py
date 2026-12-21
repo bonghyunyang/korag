@@ -2,6 +2,7 @@
 
 from .chunking import chunk
 from .graph import BatchResult, IngestResult, build_ingest_graph, ingest, ingest_many
+from .parsers.ocr import register_ocr
 from .quality import inspect
 from .retrieval import HybridIndex, tokenize_ko
 from .schema import Block, Chunk, Issue, ParsedDoc, QualityReport
@@ -9,5 +10,5 @@ from .schema import Block, Chunk, Issue, ParsedDoc, QualityReport
 __version__ = "0.1.1"
 __all__ = [
     "ingest", "ingest_many", "build_ingest_graph", "IngestResult", "BatchResult", "chunk", "inspect",
-    "HybridIndex", "tokenize_ko", "Block", "Chunk", "Issue", "ParsedDoc", "QualityReport",
+    "HybridIndex", "tokenize_ko", "register_ocr", "Block", "Chunk", "Issue", "ParsedDoc", "QualityReport",
 ]

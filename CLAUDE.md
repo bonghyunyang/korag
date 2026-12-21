@@ -22,6 +22,7 @@ src/korag/
   markdown.py      마크다운 ↔ Block 변환, 표 다루기
   pdfutil.py       PDF 텍스트 레이어·그림 유무·쪽 그림 뜨기 (pypdfium2)
   parsers/         엔진 어댑터. base.py에 규격과 시도 순서(DEFAULT_ORDER)
+                   ocr.py에 로컬 OCR 규격(read(png) -> str)·등록부(register_ocr)·OcrParser
   quality.py       쪽 단위 검수 규칙
   chunking.py      한국 문서 구조 청킹
   graph.py         LangGraph: route → parse → inspect ⇄ repair → chunk → (enrich)
@@ -40,6 +41,7 @@ src/korag/
 - AGPL·GPL 라이브러리는 기본 설치에 넣지 않는다
 - 쪽 번호는 1부터. 쪽 개념이 없는 형식은 `page=None`
 - 모델 없이(폐쇄망) 도는 것이 기본. 모델은 `vision=`, `llm=`으로 넘길 때만 쓴다
+  (로컬 OCR `ocr=`은 `korag[ocr]`이 깔려 있을 때만 끼고, 무거운 라이브러리는 실제로 읽을 때 불러온다)
 - 엔진 어댑터는 `name`, `suffixes`, `available()`, `parse(path, pages=None)`만 구현한다
 - 새 검수 규칙·청킹 규칙에는 테스트를 함께 넣는다
 - 주석·문서·로그는 한국어, 쉬운 말로

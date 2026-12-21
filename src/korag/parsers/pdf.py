@@ -88,8 +88,16 @@ class PyMuPDFParser:
         import pymupdf
 
         pymupdf.set_messages(pylogging=True)  # 안내 문구를 화면 대신 logging으로 보낸다
+        # pymupdf4llm은 OCR 라이브러리(rapidocr 등)가 깔려 있으면 그림 쪽을 몰래 영어·중국어 OCR로 읽는다.
+        # 한국어 스캔이 "2010 2.1." 같은 쓰레기로 나와 검수를 통과해 버린 일이 있었다(실측, pymupdf4llm 2.3).
+        # 그래서 여기서는 끄고, 스캔 쪽은 검수에 걸리게 둔다 → korag의 한국어 OCR(`ocr=`)·비전이 맡는다.
+        kwargs["use_ocr"] = False
         with contextlib.redirect_stdout(io.StringIO()):
-            result = pymupdf4llm.to_markdown(path, **kwargs)
+            try:
+                result = pymupdf4llm.to_markdown(path, **kwargs)
+            except TypeError:  # use_ocr를 모르는 옛 판
+                kwargs.pop("use_ocr")
+                result = pymupdf4llm.to_markdown(path, **kwargs)
         blocks: list[Block] = []
         order = sorted(pages) if pages else None
         for i, item in enumerate(result):

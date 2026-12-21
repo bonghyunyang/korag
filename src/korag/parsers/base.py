@@ -27,8 +27,10 @@ class NoEngineError(RuntimeError):
 _REGISTRY: dict[str, Parser] = {}
 
 # 확장자별 기본 시도 순서. 앞 엔진이 검수에서 떨어지면 다음 엔진이 고친다.
+# PDF의 "ocr"(로컬 OCR, `ocr=`)과 "vision"(비전 모델, `vision=`)은 ingest에 넘긴 것으로 채워진다.
+# 무료 로컬 OCR이 먼저 고치고, 그래도 남은 쪽만 비전 모델이 맡는다(비용 절감).
 DEFAULT_ORDER: dict[str, list[str]] = {
-    ".pdf": ["opendataloader", "pymupdf", "vision"],
+    ".pdf": ["opendataloader", "pymupdf", "ocr", "vision"],
     ".hwp": ["syhwp", "hwpml"],  # 법령정보센터 등의 "HWP 저장"은 사실 XML(HWPML)이라 syhwp가 거부한다
     ".hwpx": ["syhwp"],
     ".hml": ["hwpml"],

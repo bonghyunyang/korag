@@ -22,6 +22,9 @@ pdf = ["opendataloader-pdf>=2.0", "pypdfium2>=4.30", "pillow"]
 hwp = ["syhwp>=0.0.8"]
 office = ["python-docx>=1.1", "python-pptx>=1.0", "openpyxl>=3.1", "xlrd>=2.0"]
 ko = ["kiwipiepy>=0.18"]
+# 로컬 무료 OCR (스캔 쪽 자동 복구). RapidOCR·onnxruntime 모두 Apache/MIT. torch는 필요 없다.
+# 한국어 인식 모델은 처음 읽을 때 rapidocr가 내려받는다.
+ocr = ["rapidocr>=3.10", "onnxruntime>=1.17", "pypdfium2>=4.30", "pillow", "numpy"]
 # PyMuPDF는 AGPL 라이선스입니다. 필요할 때만 따로 설치하세요.
 pymupdf = ["pymupdf4llm>=0.0.17"]
 all = ["korag[pdf,hwp,office,ko]"]

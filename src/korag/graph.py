@@ -5,6 +5,13 @@
                  └──────────────────────────────────────────┘
 
 repair는 문제 있는 쪽만 다음 엔진으로 다시 읽고, 나아진 쪽만 갈아 끼운다.
+
+PDF 엔진 순서와 `ocr`·`vision`·`engines` 정책:
+  - 기본: opendataloader → pymupdf → ocr(로컬 OCR) → vision(비전 모델). 설치·지정된 것만 쓴다
+  - ocr="auto"(기본)는 설치된 OCR 엔진이 있을 때만 끼운다. 없으면 예전과 똑같이 scan_page 경고로 끝난다
+  - OCR이 먼저 고치고, 그래도 남은 쪽만 비전 모델이 맡는다 (비용 절감)
+  - engines=를 직접 주면 그 목록만 그대로 쓴다 (ocr·vision을 덧붙이지 않는다). OCR도 쓰려면
+    목록에 OcrParser(엔진)를 넣는다
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from . import pdfutil
 from .chunking import chunk as chunk_doc
 from .enrich import summarize_tables
 from .parsers import NoEngineError, VisionParser, engines_for
+from .parsers.ocr import OcrParser, resolve_ocr
 from .parsers.base import Parser
 from .quality import inspect
 from .schema import Block, Chunk, ParsedDoc, QualityReport
@@ -46,6 +54,7 @@ class IngestResult:
 def build_ingest_graph(
     *,
     vision: Any = None,
+    ocr: Any = "auto",
     llm: Any = None,
     engines: list[Parser] | None = None,
     min_coverage: float = 0.7,
@@ -55,18 +64,25 @@ def build_ingest_graph(
     """수집 그래프를 만든다.
 
     vision: 그림을 읽을 수 있는 채팅 모델(또는 `(png, prompt) -> str` 함수). 주면 마지막 수단으로 쓴다.
+    ocr: 로컬 OCR. "auto"(기본, 설치된 것 중 첫 번째·없으면 끔) · 이름("rapidocr") · 엔진 객체 ·
+        `png -> str` 함수 · False/"none"(끄기). PDF에서 검수에 걸린 쪽만 읽고, 비전보다 먼저 쓴다.
     llm: 표 요약용 채팅 모델. 주면 표 조각에 요약을 붙인다.
     engines: 시도할 엔진을 직접 지정(순서대로). 안 주면 설치된 엔진에서 자동 선택.
     describe_images: True면 글이 있으면서 그림도 있는 PDF 쪽의 차트·도표를 비전 모델로 설명해 붙인다.
         (글자 검수를 통과한 쪽의 그림 속 숫자까지 검색되게 할 때. 그림 있는 쪽마다 비전 호출 = 비용 증가)
     """
     chunk_options = chunk_options or {}
+    ocr_engine = resolve_ocr(ocr)  # 잘못된 이름은 여기서 바로 오류
 
     def route(state: IngestState) -> dict:
         path = state["path"]
         if not Path(path).is_file():
             raise FileNotFoundError(path)
-        extra = {"vision": VisionParser(vision)} if vision is not None else {}
+        extra: dict[str, Parser] = {}
+        if ocr_engine is not None:
+            extra["ocr"] = OcrParser(ocr_engine)
+        if vision is not None:
+            extra["vision"] = VisionParser(vision)
         queue = list(engines) if engines else engines_for(path, extra)
         if not queue:
             raise NoEngineError(
@@ -106,6 +122,11 @@ def build_ingest_graph(
         parser = queue.pop(0)
         doc, report, facts = state["doc"], state["report"], state.get("facts", {})
         bad = report.bad_pages
+        fixes = getattr(parser, "fixes", None)
+        if fixes is not None:  # 맡는 문제가 정해진 엔진(OCR): 그 문제가 있는 쪽만 넘긴다
+            bad = {i.page for i in report.issues if i.severe and i.code in fixes}
+            if not bad:
+                return {"queue": queue, "log": [f"{parser.name}: 맡을 쪽 없음 (표 어긋남 등은 OCR로 고치지 않는다)"]}
         try:
             if None in bad:  # 쪽 개념이 없는 문서는 통째로 다시 읽는다
                 cand = parser.parse(state["path"])
@@ -132,7 +153,10 @@ def build_ingest_graph(
             msg = f"{parser.name}: {sorted(pages)}쪽 다시 읽음 → {sorted(fixed) or '없음'}쪽 교체"
             if improved:
                 msg += f", {sorted(improved)}쪽 부분 개선"
-            return {"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": [msg]}
+            log = [msg]
+            if isinstance(parser, OcrParser):
+                log.append(f"OCR({parser.engine.name}): {len(pages)}쪽 읽어 {len(fixed | improved)}쪽 고침")
+            return {"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": log}
         except Exception as e:
             return {"queue": queue, "log": [f"{parser.name}: 실패 ({type(e).__name__}: {e})"]}
 

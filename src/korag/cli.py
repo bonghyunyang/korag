@@ -12,14 +12,18 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="korag", description="한국 문서를 RAG용으로 읽고 검수하고 자른다")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    ocr_help = 'PDF 스캔 쪽을 읽을 로컬 OCR: auto(기본, 설치된 것) · none(끄기) · 엔진 이름(예: rapidocr)'
+
     p = sub.add_parser("parse", help="문서를 마크다운으로 바꾼다")
     p.add_argument("file")
     p.add_argument("-o", "--out")
+    p.add_argument("--ocr", default="auto", help=ocr_help)
 
     p = sub.add_parser("ingest", help="문서를 조각(JSONL)으로 만든다")
     p.add_argument("file")
     p.add_argument("-o", "--out")
     p.add_argument("--max-chars", type=int, default=1200)
+    p.add_argument("--ocr", default="auto", help=ocr_help)
 
     p = sub.add_parser("eval", help="평가 파일로 파싱 정확도를 잰다")
     p.add_argument("cases")
@@ -28,10 +32,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.cmd == "doctor":
-        from .parsers import status
+        from .parsers import ocr_status, resolve_ocr, status
 
         for name, ok in status().items():
             print(f"{'O' if ok else 'X'}  {name}")
+        for name, ok in ocr_status().items():
+            hint = "" if ok else '  (pip install "korag[ocr]")' if name == "rapidocr" else ""
+            print(f"{'O' if ok else 'X'}  ocr:{name}{hint}")
+        auto = resolve_ocr("auto")
+        print(f"-  ocr=\"auto\" → {auto.name if auto else '없음 (스캔 쪽은 경고만 남는다)'}")
         print("-  vision (모델을 넘기면 사용: ingest(path, vision=모델))")
         return 0
 
@@ -43,7 +52,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from .graph import ingest
 
-    options = {"chunk_options": {"max_chars": args.max_chars}} if args.cmd == "ingest" else {}
+    options: dict = {"ocr": args.ocr}
+    if args.cmd == "ingest":
+        options["chunk_options"] = {"max_chars": args.max_chars}
     res = ingest(args.file, **options)
     for line in res.log:
         print(line, file=sys.stderr)
