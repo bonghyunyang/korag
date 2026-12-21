@@ -95,6 +95,21 @@
       "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261001431&bbs_seq=20261000866&bbs_id=LOCAL5",
       "name": "2026_10월_사업체노동력조사_조사표_관공서.hwpx",
       "why": "같은 조사표의 한글판. 보도자료가 아닌 hwpx에서 표 14개짜리 기입 서식과 바탕쪽·그림 읽기를 시험하고, 같은 내용의 엑셀판과 결과를 견줄 수 있음"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seouldongbu/common/downloadFile.do?file_seq=20260700985&bbs_seq=20260601131&bbs_id=LOCAL5",
+      "name": "2026년_고용형태별노동실태조사표_업로드용.xlsx",
+      "why": "고용노동부 고용형태별노동실태조사 조사표(사업체·개인 시트). 근로자별로 한 줄씩 적는 넓은 기입 표와 머리줄 여러 단을 엑셀에서 읽는지 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seouldongbu/common/downloadFile.do?file_seq=20260400695&bbs_seq=20260400383&bbs_id=LOCAL5",
+      "name": "직종별사업체노동력조사_조사표_2026상반기.xlsx",
+      "why": "고용노동부 직종별사업체노동력조사 조사표 엑셀판. 직종 분류 코드표와 기입 서식이 섞인 엑셀을 시험 (같은 글의 hwpx·pdf판도 있어 비교 가능)"
+    },
+    {
+      "url": "https://gsles.korea.ac.kr/gsles/notic.do?mode=download&articleNo=307777&attachNo=209764&totalNoticeYn=&totalBoardNo=",
+      "name": "고려대_일반대학원_학위논문_국문양식.docx",
+      "why": "고려대 일반대학원 학위논문 국문 양식 워드판. 표지·인준지·목차·장절 제목 스타일이 있는 국문 docx에서 제목 단계와 목차 처리를 시험"
     }
   ]
 }
