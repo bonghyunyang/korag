@@ -219,6 +219,8 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - 실측(자바+opendataloader): 산업활동동향 0.989→1.00(p.5 인포그래픽), 일자리행정통계 부채 0.983→1.00(p.3 요약 그림)
 - 자가개선 루프: OCR·비전 없는 환경의 scan_page만 남은 문서는 "환경 한계"로 따로 센다(discover.py `env_limit`).
   날짜별 기록은 `docs/self-improve-log.md`(자동 생성, 원천: discovered.jsonl + self_improve_runs.jsonl). README에는 고정 링크만
+- 품질 기준(12-21): 땜빵 금지·고친 버그와 불변 조건은 회귀·속성 테스트로·반례 끝까지·중복 코드 덜기·실측 결과만 보고.
+  `CLAUDE.md`와 루프 프롬프트(`.github/self-improve/prompt.md`) 둘 다에 넣었다
 
 ## 11. 참고 링크
 
