@@ -12,9 +12,23 @@
 
 상태 뜻: `error` 처리 중 예외 · `unsupported` 엔진 없는 형식 · `empty` 읽힌 글자가 거의 없음 · `warn` 검수 실패 · `timeout` 시간 초과
 
-**환경 한계 — 고칠 거리 아님**: OCR·비전 모델이 없는 환경에서 그림만 있는 쪽(`scan_page`) 경고만 남은 문서는
-`findings.json`에 들어 있지 않고 `findings.md`의 "환경 한계" 절에만 따로 보인다. 경고는 맞게 뜬 것이고
-`pip install "korag[ocr]"`(로컬 OCR)이나 `vision=`이 있으면 읽힌다. 이것은 고치지 말고, 보고서의 "못 고친 것"에도 넣지 않는다.
+**러너는 OCR과 비전을 켜고 돈다.** 로컬 한국어 OCR(`korag[ocr]`, `ingest` 기본값 `ocr="auto"`)이 검수에 걸린 쪽을 먼저 읽고,
+그래도 남은 쪽만 Gemini 비전(`vision=`, `GOOGLE_API_KEY`가 있을 때)이 읽는다. `findings.json` row에서 무엇이 어디까지 읽었는지 본다:
+
+- `ocr`: 켠 OCR 엔진 이름 (없으면 OCR 없이 돈 것) · `vision`: `"gemini"`면 비전을 넘긴 것 (없으면 비전 없이 돈 것)
+- `engine`: 처음 읽은 엔진 · `log`: 그래프 기록. `ocr:rapidocr: [..]쪽 다시 읽음 → ..쪽 교체`, `vision: [..]쪽 다시 읽음 → ..`,
+  `vision: 실패 (HTTPError: ...)`처럼 어느 엔진이 어느 쪽을 고쳤고 어디서 실패했는지 남는다
+
+**OCR·비전을 켜고도 남은 `scan_page`는 고칠 거리다.** 먼저 `log`를 본다.
+
+- 비전 API 실패(`vision: 실패 (...)`에 HTTP 429·403·500·503, 쿼터, 네트워크·시간 초과 오류 등)라면 코드를 고치지 말고
+  보고서의 "못 고친 것"에 "비전 API 일시 오류"로 그 로그 줄을 그대로 적는다.
+- OCR이 읽은 결과(`<파일이름>.md`)가 나빠서 korag 코드(`src/korag/parsers/ocr.py`의 줄 묶기·읽기 순서 등)로 나아질 수 있을 때만 고친다.
+  원인을 못 찾았으면 고치지 말고 "못 고친 것"에 이유를 적는다.
+
+**환경 한계 — 고칠 거리 아님**: OCR도 비전도 아예 없는 환경(row에 `ocr`·`vision`이 모두 없음)에서 그림만 있는 쪽(`scan_page`)
+경고만 남은 문서는 `findings.json`에 들어 있지 않고 `findings.md`의 "환경 한계" 절에만 따로 보인다. 경고는 맞게 뜬 것이다.
+이것은 고치지 말고, 보고서의 "못 고친 것"에도 넣지 않는다.
 
 ## 하는 방법
 
@@ -22,8 +36,7 @@
 - **땜빵 금지.** 증상만 덮는 임시 우회, 그 문서에만 맞춘 조건문 덧대기, 예외를 삼키는 `try/except`로 넘기지 않는다.
   "왜 이렇게 나왔나"를 코드 줄까지 따라가 원인을 찾고 그 자리에서 고친다. 원인을 못 찾았으면 고치지 말고 "못 고친 것"에 적는다.
 - **korag 코드로 고칠 수 있는 것만 고친다.** 원본 자체가 손상된 것, 출처 사이트 문제는 고치지 말고 보고서에 이유만 적는다.
-  OCR이 켜져 있었는데도(`findings.json`의 `ocr` 값이 있음) `scan_page`가 남았다면 OCR이 못 읽은 것이다.
-  OCR 결과(`<파일이름>.md`)를 보고 korag 쪽(`src/korag/parsers/ocr.py`의 줄 묶기 등)으로 나아질 수 있을 때만 고친다.
+  OCR·비전을 켜고도 남은 `scan_page`는 위 "러너는 OCR과 비전을 켜고 돈다" 절대로 다룬다 (API 일시 오류는 고치지 않는다).
 - 엔진이 없는 형식은 이미 있는 라이브러리를 감싸는 어댑터로 붙인다 (`src/korag/parsers/` 규격, `pyproject.toml` extras에 의존성 추가).
   라이선스가 Apache·MIT·BSD 계열인지 확인한다.
 - **테스트로 못 박는다.** 고친 것마다 재현 테스트를 `tests/`에 넣는다 (고치기 전에 실패하고 고친 뒤 통과하는지 확인).
@@ -45,7 +58,7 @@ python tests/realdocs/discover.py --recheck      # 오늘 문서가 나아졌는
 ## 하지 말 것 — 어기면 이 수정은 main에 들어가지 않고 사람 검토 PR로 빠진다
 
 - `.github/` 아래 파일 수정
-- 평가 기준 수정: `tests/realdocs/`의 `bench_qa.py`·`download.py`·`run_ingest.py`·`discover.py`·`eval_cases.json`·`manifest.json`
+- 평가 기준·하네스 연결부 수정: `tests/realdocs/`의 `bench_qa.py`·`download.py`·`run_ingest.py`·`discover.py`·`vision_env.py`·`gemini_vision.py`·`eval_cases.json`·`manifest.json`
 - 기록 파일 손으로 고치기: `docs/self-improve-log.md`·`tests/realdocs/self_improve_runs.jsonl`·`tests/realdocs/self_improve_log.py`
   (워크플로가 실행이 끝난 뒤 자동으로 다시 만든다. README에 그날 숫자를 적지 않는다)
 - 기존 테스트 삭제·skip·기준 완화 — 테스트는 더하기만 한다

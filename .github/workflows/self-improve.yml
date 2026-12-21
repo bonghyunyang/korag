@@ -2,10 +2,12 @@ name: self-improve daily
 
 # 매일 처음 보는 공공 문서(PDF·HWP·HWPX·XLSX·XLS·DOCX·PPTX)를 찾아 korag로 처리한다.
 #   1) 찾기·처리: tests/realdocs/discover.py (정책브리핑·통계청 보도자료 + sources.json)
+#      러너는 로컬 한국어 OCR(korag[ocr], ocr="auto")과 Gemini 비전(GOOGLE_API_KEY 시크릿, vision=)을 켜고 돈다.
+#      OCR이 먼저 스캔 쪽을 읽고, 남은 쪽만 비전이 읽는다. 둘 다 켜고도 남은 scan_page는 고칠 거리다
 #   2) 고칠 거리가 있으면 러너 PC에 로그인된 Claude Code(claude -p)가 코드를 고치고 재현 테스트를 넣는다
 #      (.github/self-improve/prompt.md). API 키·시크릿을 쓰지 않고 PC의 구독 로그인을 쓴다
 #   3) 워크플로가 직접 검증한다: 전체 테스트(개수 줄면 안 됨) · 오늘 문서 재처리(나빠짐 0, 고침 1 이상)
-#      · 고정 실문서 게이트(파싱 예외 0, recall@5 ≥ 90%) · 평가 기준 파일 손대지 않음
+#      · 고정 실문서 게이트(OCR·비전 포함, 파싱 예외 0, recall@5 ≥ 90%) · 평가 기준 파일 손대지 않음
 #   4) 다 통과하면 main에 커밋. 하나라도 못 넘으면 main은 그대로 두고 PR로 남긴다
 # 처리한 문서 기록(discovered.jsonl)은 매일 main에 커밋된다 → 다음 날은 다른 문서를 고른다.
 # 실행 기록(self_improve_runs.jsonl)과 기록 페이지(docs/self-improve-log.md)도 함께 커밋된다.
@@ -13,6 +15,7 @@ name: self-improve daily
 # PyPI 배포는 사람이 한다 (여기서 버전을 올리지 않는다).
 #
 # 필요한 것: 러너 PC에 claude CLI 설치·로그인 (없으면 2단계가 실패하고 기록만 남긴다)
+#   저장소 시크릿 GOOGLE_API_KEY (비어 있으면 PC 레지스트리의 키, 그것도 없으면 비전 없이 OCR만으로 돈다)
 # 러너: 정책브리핑·통계청은 해외 IP를 끊는다(GitHub 호스티드 러너에서 RemoteDisconnected 실측).
 #   국내 IP의 셀프호스티드 러너를 달고 저장소 변수 SELF_IMPROVE_RUNNER에 라벨을 JSON으로 넣는다.
 #   예: ["self-hosted", "korea"]  (비어 있으면 ubuntu-latest — 출처가 막혀 찾기 단계에서 실패한다)
@@ -44,6 +47,7 @@ jobs:
         shell: bash
     env:
       PYTHONUTF8: "1"   # 윈도우 러너에서 파이썬 출력이 cp949가 되지 않게
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}   # Gemini 비전 (tests/realdocs/vision_env.py)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,7 +68,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: pip install -e ".[dev]" pymupdf4llm
+      - run: pip install -e ".[dev,ocr]" pymupdf4llm   # ocr: 로컬 한국어 OCR (선택 extras, 러너에서만 함께 설치)
 
       - name: 기준 — 지금 테스트 개수
         id: base
@@ -106,7 +110,7 @@ jobs:
           # 기록·출처 파일 말고 바뀐 것이 있으면 코드 수정 (기록 페이지·실행 기록도 기록 파일이다)
           code=$(echo "$changed" | grep -vE '^(tests/realdocs/discovered\.jsonl|tests/realdocs/sources\.json|tests/realdocs/self_improve_runs\.jsonl|docs/self-improve-log\.md)?$' || true)
           # 평가 기준·워크플로·기록 생성기를 건드렸거나 버전을 바꿨으면 자동 반영 금지
-          guarded=$(echo "$changed" | grep -E '^(\.github/|tests/realdocs/(bench_qa|download|run_ingest|discover|self_improve_log)\.py$|tests/realdocs/(eval_cases|manifest)\.json$)' || true)
+          guarded=$(echo "$changed" | grep -E '^(\.github/|tests/realdocs/(bench_qa|download|run_ingest|discover|self_improve_log|vision_env|gemini_vision)\.py$|tests/realdocs/(eval_cases|manifest)\.json$)' || true)
           if git diff --cached -- pyproject.toml | grep -qE '^[-+]version'; then guarded="$guarded pyproject.toml(version)"; fi
           echo "code=$([ -n "$code" ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
           echo "guarded=$(echo $guarded)" >> "$GITHUB_OUTPUT"
@@ -116,7 +120,7 @@ jobs:
         if: steps.diff.outputs.code == '1'
         continue-on-error: true
         run: |
-          pip install -e ".[dev]"   # 새 엔진 의존성이 더해졌을 수 있다
+          pip install -e ".[dev,ocr]" pymupdf4llm   # 새 엔진 의존성이 더해졌을 수 있다
           python -m pytest -q
           n=$(python -m pytest -q --collect-only | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+')
           echo "n=$n" >> "$GITHUB_OUTPUT"
@@ -132,7 +136,7 @@ jobs:
           grep -qE '나빠짐 0$' recheck.log
           ! grep -qE '^고침 0/' recheck.log
 
-      - name: 검증 3 — 고정 실문서 게이트
+      - name: 검증 3 — 고정 실문서 게이트 (OCR·비전 포함)
         id: gates
         if: steps.diff.outputs.code == '1'
         continue-on-error: true

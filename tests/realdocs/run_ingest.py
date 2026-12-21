@@ -1,18 +1,42 @@
 # -*- coding: utf-8 -*-
-"""실문서 전체에 korag ingest를 돌리고 결과를 요약한다. 실행: python tests/realdocs/run_ingest.py"""
+"""실문서 전체에 korag ingest를 돌리고 결과를 요약한다.
+
+실행: python tests/realdocs/run_ingest.py              # OCR(설치돼 있으면) + Gemini 비전(GOOGLE_API_KEY 있으면)
+      python tests/realdocs/run_ingest.py --no-vision  # 비전 없이 (주간 로컬 기준선)
+
+OCR은 ingest 기본값(ocr="auto")이 맡는다. summary.json row에 "vision"(쓴 경우만)과 "ocr"을 남긴다.
+"""
+import argparse
 import json
+import sys
 import time
 import traceback
 from pathlib import Path
 
 from korag import ingest
+from korag.parsers import resolve_ocr
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import vision_env  # noqa: E402
+
 CACHE = HERE.parent.parent / "realdocs_cache"
 OUT = CACHE / "_results"
 
 
-def main() -> None:
+def pick_vision(no_vision: bool):
+    """--no-vision이면 None, 아니면 키가 있을 때만 비전 함수."""
+    return None if no_vision else vision_env.auto_vision()
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-vision", action="store_true", help="비전 모델 없이 (로컬 전용 기준선)")
+    a = ap.parse_args(argv)
+    vision = pick_vision(a.no_vision)
+    ocr = resolve_ocr("auto")  # ingest 기본값과 같은 OCR (없으면 None)
+    print(f"비전: {vision_env.NAME if vision else '없음'} · OCR: {ocr.name if ocr else '없음'}")
+
     manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -22,18 +46,23 @@ def main() -> None:
             continue
         t0 = time.time()
         try:
-            res = ingest(path)
+            res = ingest(path, vision=vision)
             dt = time.time() - t0
             codes = sorted({i.code for i in res.report.issues})
             bad = sorted(p for p in res.report.bad_pages if p is not None)
-            rows.append({
+            row = {
                 "id": d["id"], "pages": d["pages"], "engine": res.doc.engine,
                 "score": res.report.score, "ok": res.report.ok,
                 "issues": codes, "bad_pages": bad,
                 "blocks": len(res.doc.blocks), "chunks": len(res.chunks),
                 "tables": sum(1 for c in res.chunks if c.meta.get("kind") == "table"),
                 "sec": round(dt, 1), "log": res.log,
-            })
+            }
+            if ocr:
+                row["ocr"] = ocr.name
+            if vision:
+                row["vision"] = vision_env.NAME
+            rows.append(row)
             (OUT / f"{d['id']}.md").write_text(res.doc.markdown(page_marks=True), encoding="utf-8")
             (OUT / f"{d['id']}.chunks.jsonl").write_text(
                 "\n".join(json.dumps({"text": c.text, "meta": c.meta}, ensure_ascii=False) for c in res.chunks),

@@ -9,8 +9,11 @@
 - 이미 처리한 URL은 tests/realdocs/discovered.jsonl에 남겨 두고 다시 고르지 않는다 → 매일 새 문서
 - 문서 하나는 별도 프로세스에서 제한 시간 안에 처리한다 (멈추거나 죽어도 나머지는 계속)
 - 결과: realdocs_cache/_results_discovered/ (findings.json, findings.md, 문서별 .md)
-- 환경 한계: OCR·비전이 없는 환경에서 그림만 있는 쪽(scan_page) 경고만 남은 문서는 korag 코드로 고칠 일이 아니다.
-  discovered.jsonl에는 사실대로(warn) 남기되 env_limit 표시를 붙이고, 고칠 거리에서는 뺀다
+- 읽는 도구: 로컬 OCR(ingest 기본값 ocr="auto", korag[ocr]이 깔려 있을 때)과 Gemini 비전
+  (GOOGLE_API_KEY가 있을 때, vision_env.auto_vision). 결과 row의 "ocr"·"vision"에 무엇을 켰는지 남긴다
+- 환경 한계: OCR도 비전도 없는 환경에서 그림만 있는 쪽(scan_page) 경고만 남은 문서는 korag 코드로 고칠 일이 아니다.
+  discovered.jsonl에는 사실대로(warn) 남기되 env_limit 표시를 붙이고, 고칠 거리에서는 뺀다.
+  OCR이나 비전을 켜고도 scan_page가 남았으면 고칠 거리다
 """
 import argparse
 import datetime as dt
@@ -30,6 +33,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import vision_env  # noqa: E402
 from download import fetch  # noqa: E402
 
 CACHE = HERE.parent.parent / "realdocs_cache"
@@ -167,11 +171,12 @@ NON_SEVERE = {"table_sparse"}  # 검수에서 경고만 하는 문제 (quality.p
 
 
 def env_limit(row: dict) -> bool:
-    """OCR·비전이 없어 그림만 있는 쪽을 못 읽은 것뿐인가 → 환경 한계 (고칠 거리 아님).
+    """OCR도 비전도 없어 그림만 있는 쪽을 못 읽은 것뿐인가 → 환경 한계 (고칠 거리 아님).
 
-    OCR이 있었는데도 scan_page가 남았으면 OCR이 못 읽은 것이므로 고칠 거리로 둔다.
+    OCR이나 비전을 넘겼는데도 scan_page가 남았으면 그것들이 못 읽은 것이므로 고칠 거리로 둔다
+    (비전 API 일시 오류인지는 row의 log에 남은 "vision: 실패 (...)"로 가린다).
     """
-    if row.get("status") != "warn" or row.get("ocr"):
+    if row.get("status") != "warn" or row.get("ocr") or row.get("vision"):
         return False
     return set(row.get("issues") or []) - NON_SEVERE == {"scan_page"}
 
@@ -186,8 +191,9 @@ def process_one(path: str) -> dict:
     p = Path(path)
     t0 = time.time()
     ocr = resolve_ocr("auto")  # ingest 기본값과 같은 OCR (없으면 None)
+    vision = vision_env.auto_vision()  # GOOGLE_API_KEY가 있을 때만 Gemini 비전 (없으면 None)
     try:
-        res = ingest(p)
+        res = ingest(p, vision=vision)
     except NoEngineError as e:
         msg = str(e)
         status = "unsupported" if "엔진이 없습니다" in msg else "error"
@@ -213,6 +219,7 @@ def process_one(path: str) -> dict:
         "chunks": len(res.chunks), "tables": sum(1 for c in res.chunks if c.meta.get("kind") == "table"),
         "hangul_chars": hangul, "log": res.log[-20:], "sec": round(time.time() - t0, 1),
         "ocr": ocr.name if ocr else None,
+        "vision": vision_env.NAME if vision else None,
     }
 
 
@@ -252,8 +259,9 @@ def write_reports(rows: list[dict], title: str) -> list[dict]:
                      f"{r.get('engine', '-')} | {r.get('chunks', '-')} | {prob or '-'} |")
     if limits:
         lines += ["", "### 환경 한계 — 고칠 거리 아님", "",
-                  "OCR·비전 모델이 없는 환경이라 그림만 있는 쪽(scan_page)을 못 읽었다. 경고는 맞게 뜬 것이다.",
-                  '`pip install "korag[ocr]"`(로컬 OCR)나 `vision=`이 있으면 읽힌다. 코드로 고칠 일이 아니다.', ""]
+                  "OCR도 비전 모델도 켜지지 않은 환경이라 그림만 있는 쪽(scan_page)을 못 읽었다. 경고는 맞게 뜬 것이다.",
+                  '`pip install "korag[ocr]"`(로컬 OCR)이나 GOOGLE_API_KEY(Gemini 비전)가 있으면 읽힌다. 코드로 고칠 일이 아니다.',
+                  "OCR이나 비전을 켜고도 남은 scan_page는 여기가 아니라 고칠 거리에 들어간다.", ""]
         lines += [f"- {r['name'][:80]} — {r.get('bad_pages') or ''}쪽 scan_page" for r in limits]
     md = "\n".join(lines) + "\n"
     (OUT / "findings.md").write_text(md, encoding="utf-8")
@@ -315,7 +323,7 @@ def discover(n: int, seed: int) -> int:
     with LOG.open("a", encoding="utf-8", newline="\n") as f:
         for r in rows:
             keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error",
-                                          "ocr", "env_limit")}
+                                          "ocr", "vision", "env_limit")}
             f.write(json.dumps({k: v for k, v in keep.items() if v not in (None, [])}, ensure_ascii=False) + "\n")
     set_output(processed=len(rows), findings=len(findings), env_limit=sum(1 for r in rows if r.get("env_limit")))
     return 0

@@ -9,21 +9,38 @@ import json
 import os
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
 _API = "https://generativelanguage.googleapis.com/v1beta"
 _model_cache: str | None = None
 
 
-def _key() -> str:
-    k = os.environ.get("GOOGLE_API_KEY")
+def find_key() -> str | None:
+    """GOOGLE_API_KEY를 찾는다. 환경변수 먼저, 비어 있으면 Windows 레지스트리. 없으면 None.
+
+    리눅스·맥에는 `reg` 명령이 없다(FileNotFoundError) → 키 없음으로 본다.
+    """
+    k = os.environ.get("GOOGLE_API_KEY", "").strip()
     if k:
         return k
-    r = subprocess.run(["reg", "query", r"HKCU\Environment", "/v", "GOOGLE_API_KEY"],
-                       capture_output=True, text=True)
-    if "GOOGLE_API_KEY" in r.stdout:
-        return r.stdout.split()[-1].strip()
-    raise RuntimeError("GOOGLE_API_KEY가 환경변수에도 레지스트리에도 없습니다")
+    try:
+        r = subprocess.run(["reg", "query", r"HKCU\Environment", "/v", "GOOGLE_API_KEY"],
+                           capture_output=True, text=True)
+    except OSError:
+        return None
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0] == "GOOGLE_API_KEY":
+            return parts[-1]
+    return None
+
+
+def _key() -> str:
+    k = find_key()
+    if not k:
+        raise RuntimeError("GOOGLE_API_KEY가 환경변수에도 레지스트리에도 없습니다")
+    return k
 
 
 def _pick_model() -> str:

@@ -4,6 +4,7 @@ name: real documents weekly
 # 파싱 → 검수 → 청킹 → 검색 recall을 다시 잰다.
 # 문서 파일은 저장소에 없다(저작권). URL 목록만 tests/realdocs/manifest.json에 있다.
 # 기준: 로컬 전용(비전 없음) recall@5 24/26 = 92.3% → 게이트 90%.
+# 그래서 여기서는 --no-vision으로 돌고 [ocr]도 깔지 않는다. OCR·비전 포함 검증은 self-improve.yml의 검증 3이 한다.
 
 on:
   schedule:
@@ -38,7 +39,7 @@ jobs:
         run: python tests/realdocs/download.py
 
       - name: 전체 ingest (기본 체인, 비전 없음)
-        run: python tests/realdocs/run_ingest.py
+        run: python tests/realdocs/run_ingest.py --no-vision
 
       - name: 게이트 1 — 파싱 예외 0건
         run: >

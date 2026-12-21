@@ -6,7 +6,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "realdocs"))
 import discover  # noqa: E402
+import gemini_vision  # noqa: E402
+import pytest  # noqa: E402
+import run_ingest  # noqa: E402
 import self_improve_log as sil  # noqa: E402
+import vision_env  # noqa: E402
 
 
 def _row(status="warn", issues=("scan_page",), **kw):
@@ -23,6 +27,118 @@ def test_env_limit_only_scan_page_without_ocr():
     assert not discover.env_limit(_row(status="ok", issues=()))
     assert not discover.env_limit(_row(status="error", issues=()))
     assert not discover.env_limit(_row(ocr="rapidocr"))  # OCR이 있었는데도 못 읽었으면 고칠 거리
+
+
+@pytest.mark.parametrize("ocr, vision, limit", [
+    (None, None, True),           # OCR도 비전도 없음 → 환경 한계
+    ("rapidocr", None, False),    # OCR만 켬 → 고칠 거리
+    (None, "gemini", False),      # 비전만 켬 → 고칠 거리
+    ("rapidocr", "gemini", False),  # 둘 다 켬 → 고칠 거리
+])
+@pytest.mark.parametrize("issues", [("scan_page",), ("scan_page", "table_sparse")])
+def test_env_limit_only_when_neither_ocr_nor_vision(ocr, vision, limit, issues):
+    row = _row(issues=issues, **{k: v for k, v in (("ocr", ocr), ("vision", vision)) if v})
+    assert discover.env_limit(row) is limit
+
+
+def test_env_limit_on_logged_rows_with_vision(tmp_path, monkeypatch):
+    """기록 페이지도 discover.env_limit 하나로 판정한다 → 비전을 켠 기록은 환경 한계로 세지 않는다."""
+    assert sil._status_of(_row()) == "환경 한계"
+    assert sil._status_of(_row(vision="gemini")) != "환경 한계"
+
+
+# ---------- 비전 연결 (네트워크 없이) ----------
+
+def test_find_key_env_then_registry_then_none(monkeypatch):
+    class R:
+        def __init__(self, out):
+            self.stdout = out
+
+    monkeypatch.setenv("GOOGLE_API_KEY", " k-env ")
+    assert gemini_vision.find_key() == "k-env"
+    monkeypatch.setenv("GOOGLE_API_KEY", "")  # 포크·로컬에서 시크릿이 비면 빈 문자열로 온다
+    reg = "\r\nHKEY_CURRENT_USER\\Environment\r\n    GOOGLE_API_KEY    REG_SZ    k-reg\r\n"
+    monkeypatch.setattr(gemini_vision.subprocess, "run", lambda *a, **k: R(reg))
+    assert gemini_vision.find_key() == "k-reg"
+    monkeypatch.setattr(gemini_vision.subprocess, "run", lambda *a, **k: R(""))  # 레지스트리에도 없음
+    assert gemini_vision.find_key() is None
+
+    def no_reg(*a, **k):  # 리눅스·맥: reg 명령이 없다
+        raise FileNotFoundError("reg")
+
+    monkeypatch.setattr(gemini_vision.subprocess, "run", no_reg)
+    assert gemini_vision.find_key() is None
+
+
+def test_auto_vision_needs_key(monkeypatch):
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: None)
+    assert vision_env.auto_vision() is None
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: "k")
+    fn = vision_env.auto_vision()
+    assert callable(fn) and fn is gemini_vision.gemini_vision
+
+
+def _fake_ingest(calls):
+    from korag.schema import Block, Chunk, ParsedDoc, QualityReport
+
+    def fake(path, **options):
+        from korag.graph import IngestResult
+
+        calls.append(options)
+        doc = ParsedDoc(source=str(path), engine="pymupdf", blocks=[Block("text", "스캔 쪽을 비전이 읽은 한국어 본문입니다. " * 3, page=1)])
+        return IngestResult(doc=doc, report=QualityReport(score=1.0), chunks=[Chunk(text="x", meta={})],
+                            log=["vision: [1]쪽 다시 읽음 → [1]쪽 교체"])
+
+    return fake
+
+
+@pytest.mark.parametrize("key", [None, "k"])
+def test_process_one_passes_vision_to_ingest(tmp_path, monkeypatch, key):
+    import korag
+
+    calls = []
+    monkeypatch.setattr(korag, "ingest", _fake_ingest(calls))
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: key)
+    monkeypatch.setattr(discover, "OUT", tmp_path)
+    doc = tmp_path / "문서.pdf"
+    doc.write_bytes(b"%PDF-1.4 x")
+    row = discover.process_one(str(doc))
+    assert calls[0]["vision"] is (gemini_vision.gemini_vision if key else None)
+    assert row.get("vision") == ("gemini" if key else None)
+    assert row["log"] == ["vision: [1]쪽 다시 읽음 → [1]쪽 교체"]  # 그래프 로그가 row에 그대로 실린다
+
+
+@pytest.mark.parametrize("no_vision, key, want", [
+    (False, "k", gemini_vision.gemini_vision),  # 기본: 키가 있으면 비전
+    (False, None, None),                         # 키가 없으면 비전 없이 (깨지지 않음)
+    (True, "k", None),                           # --no-vision: 키가 있어도 끔 (주간 로컬 기준선)
+    (True, None, None),
+])
+def test_run_ingest_pick_vision(monkeypatch, no_vision, key, want):
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: key)
+    assert run_ingest.pick_vision(no_vision) is want
+
+
+def test_run_ingest_records_vision_in_summary(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(run_ingest, "ingest", _fake_ingest(calls))
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: "k")
+    cache, out = tmp_path / "cache", tmp_path / "out"
+    (cache / "d").mkdir(parents=True)
+    (cache / "d" / "a.pdf").write_bytes(b"%PDF")
+    here = tmp_path / "here"
+    here.mkdir()
+    (here / "manifest.json").write_text(json.dumps({"docs": [{"id": "a", "domain": "d", "file": "a.pdf", "pages": 1}]}),
+                                        encoding="utf-8")
+    monkeypatch.setattr(run_ingest, "HERE", here)
+    monkeypatch.setattr(run_ingest, "CACHE", cache)
+    monkeypatch.setattr(run_ingest, "OUT", out)
+    for argv, want in (([], "gemini"), (["--no-vision"], None)):
+        run_ingest.main(argv)
+        row = json.loads((out / "summary.json").read_text(encoding="utf-8"))[0]
+        assert row.get("vision") == want
+        assert {"id", "pages", "engine", "score", "ok", "issues", "bad_pages", "blocks", "chunks", "tables", "sec", "log"} <= set(row)
+    assert [c["vision"] for c in calls] == [gemini_vision.gemini_vision, None]
 
 
 def test_write_reports_keeps_env_limit_out_of_findings(tmp_path, monkeypatch):
