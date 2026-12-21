@@ -28,7 +28,7 @@ def main() -> None:
             continue
         path = CACHE / d["domain"] / d["file"]
         t0 = time.time()
-        res = ingest(path, vision=vision_fn)
+        res = ingest(path, vision=vision_fn, ocr=False)  # 내장 로컬 OCR이 먼저 고치지 않게 (이 하네스 자체를 재기 위해)
         dt = time.time() - t0
         print(f"\n== {d['id']} ({dt:.0f}초) ==")
         print("\n".join(res.log))

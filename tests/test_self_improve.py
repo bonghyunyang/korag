@@ -38,6 +38,24 @@ def test_write_reports_keeps_env_limit_out_of_findings(tmp_path, monkeypatch):
     assert rows[0]["env_limit"] is True and "env_limit" not in rows[1]
 
 
+def test_recheck_counts_env_limit_as_fixed(tmp_path, monkeypatch, capsys):
+    """고친 뒤 스캔 쪽 경고(환경 한계)만 남으면 고친 것으로 센다. 다른 문제가 남거나 나빠지면 아니다."""
+    before = [_row(issues=("broken_chars", "scan_page")), _row(issues=("broken_chars",)), _row(status="warn", issues=("table_ragged",))]
+    for i, r in enumerate(before):
+        r["path"] = f"doc{i}.pdf"
+    (tmp_path / "findings.json").write_text(json.dumps(before, ensure_ascii=False), encoding="utf-8")
+    after = {"doc0.pdf": {"status": "warn", "issues": ["scan_page"]},       # 깨짐은 고치고 스캔 쪽만 남음 → 고침
+             "doc1.pdf": {"status": "warn", "issues": ["broken_chars"]},    # 그대로 → 안 고침
+             "doc2.pdf": {"status": "error", "issues": []}}                  # 나빠짐
+    monkeypatch.setattr(discover, "OUT", tmp_path)
+    monkeypatch.setattr(discover, "run_isolated", lambda p: after[str(p)])
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    discover.recheck()
+    assert capsys.readouterr().out.strip().endswith("고침 1/3 · 나빠짐 1")
+    saved = json.loads((tmp_path / "recheck.json").read_text(encoding="utf-8"))
+    assert saved[0]["env_limit"] is True and "env_limit" not in saved[1]
+
+
 # ---------- 기록 페이지 ----------
 
 REPORT = """# 보고
