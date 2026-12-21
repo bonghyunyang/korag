@@ -49,7 +49,7 @@ If **"Korean documents + RAG + repeated operation"** all apply to you, this is y
 | In-house document chatbot developers | Broken parses silently enter the vector DB; only the answers get weird | Per-page inspection score + automatic retry — feeding garbage unknowingly becomes structurally impossible |
 | Public-sector / government SI developers | Foreign tools choke on HWP/HWPX; air-gapped networks rule out APIs | HWP5, HWPX and HWPML support + everything runs without any model (vision is optional) |
 | Legal tech / regulation Q&A | Splitting mid-article kills source attribution | Article-aware chunking (recognizes 제N조의M) + `[document > chapter > article]` path metadata |
-| Scanned IR / contract analysis | Feeding whole documents to a vision model is a cost bomb | Detects scanned pages and sends only those to a free local OCR first, then to vision (measured: 1 page out of a 92-page document) |
+| Scanned IR / contract analysis | Feeding whole documents to a vision model is a cost bomb | Detects scanned pages and re-reads only those — free local OCR first, a vision model only for what is left (a vision run on a 92-page document sent 1 page) |
 | RAG instructors & students | Classes use .md files; the real world uses PDF/HWP | `korag eval` turns per-engine accuracy into numbers you can show |
 
 ### When you should NOT use it
@@ -185,7 +185,9 @@ opendataloader → pymupdf → ocr (free, local) → vision (paid model, last re
 ```
 
 - OCR fixes what it can first; only the pages still failing go to `vision=` (saves cost).
-  Passing only `vision=` works exactly as before.
+  If no OCR engine is installed, passing `vision=` works exactly as before. If OCR is installed and
+  you want the vision model to read the scanned pages instead (better on charts and layouts),
+  turn OCR off: `ingest(path, vision=model, ocr=False)`.
 - `engines=[...]` is used verbatim: `ocr` and `vision` are **not** appended. To include OCR in a
   custom list, add `OcrParser(engine)` from `korag.parsers`.
 - CLI: `korag parse 문서.pdf --ocr none` (default `auto`).
@@ -316,8 +318,9 @@ Fixed by the loop so far (from its reports in the git history): PPTX tables brea
 line breaks (`\v`), an HWP crash on UTF-16 surrogate pairs emitted for Hancom-only symbols,
 Hancom equation-font (`HyhwpEQ`) glyphs in PDFs coming out as broken characters, and (by a
 human, from a loop report) retrying downloads when a certificate error arrives wrapped in `URLError`.
-Scan-only pages without OCR or vision are now reported as an *environment limit*, not as something
-to fix. At this OCR release the suite has 73 tests.
+The loop also widens its own sources every day (DOCX, PPTX and XLSX links from public institutions
+and academic societies, added to `tests/realdocs/sources.json`). Scan-only pages without OCR or vision
+are now reported as an *environment limit*, not as something to fix. At this OCR release the suite has 74 tests.
 
 ## Honest limitations
 
@@ -332,7 +335,8 @@ Things you should know before you use it.
   `describe_images=True` (extra cost).
 - **Scanned PDF pages** are recovered by the optional local OCR (`korag[ocr]`), but a small mobile
   OCR model has limits: earlier measurements on low-resolution two-column scans were not good
-  enough for retrieval, and infographic pages come out in rough reading order. Use `vision=` for those.
+  enough for retrieval, and infographic pages come out in rough reading order. OCR text that passes
+  inspection is kept and is not sent on to vision, so for such documents use `vision=model, ocr=False`.
 - **Images inside HWP/DOCX/PPTX** are not read (placeholder only). OCR and vision currently cover PDF pages only.
 - HWP and DOCX have no page numbers.
 - The built-in retriever (`HybridIndex`) is for tests and demos.
