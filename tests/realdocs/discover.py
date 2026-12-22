@@ -29,6 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -135,10 +136,16 @@ def ext_of(name: str) -> str:
     return Path(name).suffix.lower()
 
 
+MAX_DOWNLOAD_TRIES = 3
+
+
 def seen_urls() -> set[str]:
+    """다시 고르지 않을 URL. 받기에 실패한 것은 처리한 적이 없으므로 MAX_DOWNLOAD_TRIES번까지 다시 고른다."""
     if not LOG.exists():
         return set()
-    return {json.loads(line)["url"] for line in LOG.read_text(encoding="utf-8").splitlines() if line.strip()}
+    rows = [json.loads(line) for line in LOG.read_text(encoding="utf-8").splitlines() if line.strip()]
+    failed = Counter(r["url"] for r in rows if r.get("status") == "download")
+    return {r["url"] for r in rows if r.get("status") != "download" or failed[r["url"]] >= MAX_DOWNLOAD_TRIES}
 
 
 def pick(cands: list[dict], n: int, seen: set[str], rng: random.Random) -> list[dict]:
@@ -176,9 +183,16 @@ def env_limit(row: dict) -> bool:
     OCR이나 비전을 넘겼는데도 scan_page가 남았으면 그것들이 못 읽은 것이므로 고칠 거리로 둔다
     (비전 API 일시 오류인지는 row의 log에 남은 "vision: 실패 (...)"로 가린다).
     """
-    if row.get("status") != "warn" or row.get("ocr") or row.get("vision"):
+    # 모든 쪽이 스캔이면 읽힌 글이 없어 warn이 아니라 empty로 온다
+    if row.get("status") not in ("warn", "empty") or row.get("ocr") or row.get("vision"):
         return False
     return set(row.get("issues") or []) - NON_SEVERE == {"scan_page"}
+
+
+def readable_chars(doc) -> int:
+    """읽힌 한글·영문 글자 수. 쪽 표시·그림 자리표시와 숫자·기호는 세지 않는다 (영문 문서도 읽힌 것으로 본다)."""
+    return sum(1 for b in doc.blocks if b.kind != "image"
+               for ch in b.text if "가" <= ch <= "힣" or (ch.isascii() and ch.isalpha()))
 
 
 def process_one(path: str) -> dict:
@@ -203,7 +217,7 @@ def process_one(path: str) -> dict:
                 "trace": traceback.format_exc()[-3000:], "sec": round(time.time() - t0, 1)}
     md = res.doc.markdown(page_marks=True)
     hangul = sum(1 for ch in md if "가" <= ch <= "힣")
-    if not res.chunks or (hangul < 20 and p.stat().st_size > 20_000):
+    if not res.chunks or (readable_chars(res.doc) < 20 and p.stat().st_size > 20_000):
         status = "empty"
     elif not res.report.ok:
         status = "warn"
@@ -241,7 +255,7 @@ def safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\s]+', "_", name).strip("_")[:120] or "doc"
 
 
-def write_reports(rows: list[dict], title: str) -> list[dict]:
+def write_reports(rows: list[dict], title: str, notes: list[str] | None = None) -> list[dict]:
     for r in rows:
         if env_limit(r):
             r["env_limit"] = True
@@ -263,6 +277,8 @@ def write_reports(rows: list[dict], title: str) -> list[dict]:
                   '`pip install "korag[ocr]"`(로컬 OCR)이나 GOOGLE_API_KEY(Gemini 비전)가 있으면 읽힌다. 코드로 고칠 일이 아니다.',
                   "OCR이나 비전을 켜고도 남은 scan_page는 여기가 아니라 고칠 거리에 들어간다.", ""]
         lines += [f"- {r['name'][:80]} — {r.get('bad_pages') or ''}쪽 scan_page" for r in limits]
+    if notes:
+        lines += ["", "### 출처·받기 문제 — 코드로 고칠 일이 아님", ""] + [f"- {n}" for n in notes]
     md = "\n".join(lines) + "\n"
     (OUT / "findings.md").write_text(md, encoding="utf-8")
     print(md)
@@ -286,10 +302,13 @@ def discover(n: int, seed: int) -> int:
     failed = []
     for fn, posts in ((korea_kr, 12), (kostat, 8)):
         try:
-            cands += fn(web, rng, posts)
+            found = fn(web, rng, posts)
+            if not found:  # 사이트 구조가 바뀌면 예외 없이 0건이 된다
+                raise RuntimeError("첨부를 하나도 못 찾음 (게시판이 비었거나 페이지 구조가 바뀜)")
+            cands += found
         except Exception as e:  # 출처 하나가 막혀도 나머지로 계속
-            failed.append(fn.__name__)
-            print(f"[출처 실패] {fn.__name__}: {type(e).__name__}: {e}")
+            failed.append(f"출처 {fn.__name__}: {type(e).__name__}: {e}")
+            print(f"[출처 실패] {failed[-1]}")
     chosen = pick(cands, n, seen_urls(), rng)
     print(f"후보 {len(cands)}개 중 새 문서 {len(chosen)}개 선택")
     if not chosen:
@@ -319,13 +338,18 @@ def discover(n: int, seed: int) -> int:
         rows.append(row)
 
     # 다운로드 실패·크기 초과는 korag가 고칠 일이 아니다 → 고칠 거리에서 뺀다
-    findings = write_reports([r for r in rows if r["status"] not in ("download", "skipped")], f"새 문서 처리 결과 ({day})")
+    handled = [r for r in rows if r["status"] not in ("download", "skipped")]
+    notes = failed + [f"{r['status']} {r['name'][:80]}: {r['error']}" for r in rows if r not in handled]
+    findings = write_reports(handled, f"새 문서 처리 결과 ({day})", notes)
+    if not handled:
+        print("고른 문서를 하나도 처리하지 못했다 (전부 받기 실패·크기 초과) → 기록하지 않고 실패로 끝낸다")
+        return 1
     with LOG.open("a", encoding="utf-8", newline="\n") as f:
         for r in rows:
             keep = {k: r.get(k) for k in ("date", "source", "url", "name", "ext", "status", "engine", "issues", "error",
                                           "ocr", "vision", "env_limit")}
             f.write(json.dumps({k: v for k, v in keep.items() if v not in (None, [])}, ensure_ascii=False) + "\n")
-    set_output(processed=len(rows), findings=len(findings), env_limit=sum(1 for r in rows if r.get("env_limit")))
+    set_output(processed=len(handled), findings=len(findings), env_limit=sum(1 for r in rows if r.get("env_limit")))
     return 0
 
 

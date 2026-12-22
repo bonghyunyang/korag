@@ -7,6 +7,7 @@
 
 실행: python tests/realdocs/cross_check.py
 """
+import sys
 from pathlib import Path
 
 from korag import ingest, pdfutil
@@ -25,13 +26,15 @@ PAIRS_HML = [
 ]
 
 
-def main() -> None:
+def main() -> int:
+    missing = 0
     print("== HWPX ↔ PDF (korea.kr 보도자료) ==")
     print(f"{'문서':34} {'HWPX가 PDF글자 커버':>18} {'PDF파싱이 HWPX 커버':>18}")
     for stem, note in PAIRS_PDF:
         hwpx, pdf = HWP / f"{stem}.hwpx", HWP / f"{stem}.pdf"
         if not (hwpx.exists() and pdf.exists()):
             print(f"{stem:34} 파일 없음")
+            missing += 1
             continue
         hw_md = ingest(hwpx).doc.markdown()
         pdf_layer = "\n".join(pdfutil.text_layer(str(pdf)).values())
@@ -42,10 +45,18 @@ def main() -> None:
 
     print("\n== HWPML ↔ HWPX (법령 본문, 두 엔진 비교) ==")
     for stem in PAIRS_HML:
-        a = ingest(HWP / f"{stem}_HWPML.hwp").doc.markdown()
-        b = ingest(HWP / f"{stem}.hwpx").doc.markdown()
+        hml, hwpx = HWP / f"{stem}_HWPML.hwp", HWP / f"{stem}.hwpx"
+        if not (hml.exists() and hwpx.exists()):
+            print(f"{stem[:40]:42} 파일 없음")
+            missing += 1
+            continue
+        a = ingest(hml).doc.markdown()
+        b = ingest(hwpx).doc.markdown()
         print(f"{stem[:40]:42} hwpml→hwpx {coverage(a, b):.1%} / hwpx→hwpml {coverage(b, a):.1%}")
+    if missing:
+        print(f"\n{missing}쌍은 파일이 없어 견주지 못했다")
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

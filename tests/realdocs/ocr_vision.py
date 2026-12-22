@@ -7,6 +7,8 @@ korag VisionParser는 (png_bytes, prompt) -> str 함수를 받으므로 그대�
 import io
 import sys
 
+from korag.parsers.ocr import layout_lines
+
 _engine = None
 
 
@@ -15,7 +17,7 @@ def _get_engine():
     if _engine is None:
         from rapidocr import EngineType, LangRec, ModelType, OCRVersion, RapidOCR
 
-        # 한국어 인식 모델은 torch 엔진(PP-OCRv4)에만 있다 (onnxruntime엔 없음)
+        # torch 엔진 + PP-OCRv4. 내장 OCR(korag[ocr], onnxruntime + PP-OCRv5)과 견주는 용도
         _engine = RapidOCR(params={
             "Rec.engine_type": EngineType.TORCH,
             "Rec.lang_type": LangRec.KOREAN,
@@ -41,33 +43,7 @@ def ocr_vision(png: bytes, prompt: str) -> str:
         ys = [p[1] for p in box]
         xs = [p[0] for p in box]
         items.append((min(ys), min(xs), max(xs), (max(ys) - min(ys)), text))
-
-    # 2단 조판 대응: 양쪽 반에 각각 충분히 글이 있고, 가운데를 가로지르는 글이 적으면 단을 나눈다
-    mid = pil.width / 2
-    left = [t for t in items if t[2] < mid * 1.05]
-    right = [t for t in items if t[1] > mid * 0.95]
-    spanning = len(items) - len(left) - len(right)
-    if len(left) >= 3 and len(right) >= 3 and spanning <= len(items) * 0.2:
-        ordered = _sort_lines(left) + _sort_lines(right)
-    else:
-        ordered = _sort_lines(items)
-    return "\n\n".join(ordered)
-
-
-def _sort_lines(items: list[tuple]) -> list[str]:
-    """y로 줄을 묶고 x로 정렬해 줄 목록으로."""
-    items = sorted(items, key=lambda t: (t[0], t[1]))
-    lines: list[list[tuple]] = []
-    for it in items:
-        if lines and abs(lines[-1][0][0] - it[0]) < max(it[3], lines[-1][0][3]) * 0.6:
-            lines[-1].append(it)
-        else:
-            lines.append([it])
-    out = []
-    for line in lines:
-        line.sort(key=lambda t: t[1])
-        out.append(" ".join(t[4] for t in line))
-    return out
+    return "\n\n".join(layout_lines(items, pil.width))
 
 
 if __name__ == "__main__":

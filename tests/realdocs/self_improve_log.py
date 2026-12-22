@@ -16,6 +16,7 @@ README에 날마다 숫자를 고쳐 쓰지 않고, 이 페이지 하나에 날�
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
@@ -91,6 +92,10 @@ def new_sources(before: str, after: str) -> list[str]:
 
 # ── 실행 기록 쓰기 ───────────────────────────────────────────────
 
+def _write_runs(rows: list[dict]) -> None:
+    RUNS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
+
+
 def record(a: argparse.Namespace) -> int:
     report = Path(a.report).read_text(encoding="utf-8") if a.report and Path(a.report).exists() else ""
     before = _git("show", "HEAD:tests/realdocs/sources.json")
@@ -101,9 +106,12 @@ def record(a: argparse.Namespace) -> int:
         "fixed": report_items(report, "고친 것"), "unfixed": report_items(report, "못 고친 것"),
         "sources": new_sources(before, after),
     }
-    with RUNS.open("a", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print(f"실행 기록 추가: {a.date} ({OUTCOME.get(a.outcome, a.outcome)})")
+    rows = _jsonl(RUNS)
+    if a.run_id:  # 같은 실행을 두 번 적으면 바꿔 쓴다. 하루에 여러 번 도는 것은 정상이라 내용이 같아도 실행 번호가 다르면 따로 남긴다
+        row["run"] = a.run_id
+        rows = [r for r in rows if r.get("run") != a.run_id]
+    _write_runs(rows + [row])
+    print(f"실행 기록: {a.date} ({OUTCOME.get(a.outcome, a.outcome)})")
     return 0
 
 
@@ -112,11 +120,14 @@ _MANUAL_FIX = re.compile(r"^fix\([^)]*\): .*자가개선 루프 보고")  # 루�
 
 
 def seed(_: argparse.Namespace) -> int:
-    """git 이력의 자가개선 커밋에서 실행 기록을 만든다. 처음 한 번만 쓴다 (이미 있으면 덮어쓴다).
+    """git 이력의 자가개선 커밋에서 실행 기록을 만든다. 처음 한 번만 쓴다 (기록이 이미 있으면 거부한다).
 
     날짜는 커밋 제목의 날짜가 아니라 커밋한 때의 한국 날짜다. 제목 날짜는 UTC라 하루 늦은 날이 있었고,
     discovered.jsonl의 날짜(한국 시간)와 맞춰야 한다.
     """
+    if _jsonl(RUNS):
+        print(f"{RUNS.name}에 이미 기록이 있다 → 덮어쓰지 않는다")
+        return 1
     out = _git("log", "--reverse", "--format=%x1e%H%x1f%cI%x1f%s%x1f%b")
     rows = []
     for entry in out.split("\x1e"):
@@ -141,7 +152,7 @@ def seed(_: argparse.Namespace) -> int:
             "fixed": report_items(body, "고친 것"), "unfixed": report_items(body, "못 고친 것"),
             "sources": new_sources(before, after),
         })
-    RUNS.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
+    _write_runs(rows)
     print(f"실행 기록 {len(rows)}건을 git 이력에서 만들었다 → {RUNS.relative_to(ROOT)}")
     return 0
 
@@ -240,13 +251,14 @@ def render() -> str:
             if limits:
                 out.append("- 환경 한계 (고칠 거리 아님):")
                 out += [f"  - {_cell(r['name'])} — 그림만 있는 쪽(scan_page), OCR·비전 없음" for r in limits]
-        loop_runs = [r for r in rs if r.get("outcome") != "manual"]
+        loop_total = sum(1 for r in rs if r.get("outcome") != "manual")
+        i = 0
         for r in rs:
             if r.get("outcome") == "manual":
                 out += [f"- 사람이 고침 (루프 보고 반영): {_cell(x)}" for x in r.get("fixed") or []]
                 continue
-            i = loop_runs.index(r) + 1
-            head = f"- 루프 실행{f' {i}' if len(loop_runs) > 1 else ''}: {OUTCOME.get(r.get('outcome'), r.get('outcome'))}"
+            i += 1
+            head = f"- 루프 실행{f' {i}' if loop_total > 1 else ''}: {OUTCOME.get(r.get('outcome'), r.get('outcome'))}"
             if r.get("recheck"):
                 head += f" · 재처리 {r['recheck']}"
             if r.get("tests") and r.get("tests_status") == "passed":
@@ -275,6 +287,7 @@ def main() -> int:
     r.add_argument("--tests", type=int)
     r.add_argument("--tests-status", choices=["passed", "failed", "skipped"])
     r.add_argument("--report", help="그날 agent_report.md (없으면 고친 것·못 고친 것은 비움)")
+    r.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID"), help="실행 번호 (Actions에서는 자동)")
     a = ap.parse_args()
     if a.cmd == "seed":
         return seed(a)

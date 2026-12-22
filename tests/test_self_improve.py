@@ -227,3 +227,203 @@ def test_render_is_reproducible_and_classifies(tmp_path, monkeypatch):
     assert "환경 한계 (고칠 거리 아님):" in page and "[warn] 문서.pdf — broken_chars" in page
     assert "새 출처:" in page and "b.pptx" in page
 
+
+
+def test_render_numbers_identical_runs_separately(tmp_path, monkeypatch):
+    """하루에 내용이 똑같은 실행이 두 번 있어도 1, 2로 매긴다 (예전엔 둘 다 1)."""
+    run = {"date": "2026-12-15", "outcome": "log", "verify": "v"}
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text((json.dumps(run) + "\n") * 2, encoding="utf-8")
+    monkeypatch.setattr(sil, "DISCOVERED", tmp_path / "none.jsonl")
+    monkeypatch.setattr(sil, "RUNS", runs)
+    page = sil.render()
+    assert "루프 실행 1:" in page and "루프 실행 2:" in page
+
+
+def _record(monkeypatch, runs, *extra):
+    monkeypatch.setattr(sil, "RUNS", runs)
+    monkeypatch.setattr(sil, "_git", lambda *a: "")
+    monkeypatch.setattr(sys, "argv", ["x", "record", "--date", "2026-12-22", "--outcome", "log", *extra])
+    assert sil.main() == 0
+    return [json.loads(x) for x in runs.read_text(encoding="utf-8").splitlines()]
+
+
+def test_record_is_idempotent_per_run(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    runs = tmp_path / "runs.jsonl"
+    old = {"date": "2026-12-21", "outcome": "log"}
+    runs.write_text(json.dumps(old) + "\n", encoding="utf-8")
+    _record(monkeypatch, runs, "--run-id", "7")
+    rows = _record(monkeypatch, runs, "--run-id", "7", "--verify", "다시")
+    assert rows[0] == old and len(rows) == 2 and rows[1]["verify"] == "다시"  # 같은 실행은 바꿔 쓴다
+    assert len(_record(monkeypatch, runs, "--run-id", "8")) == 3              # 다른 실행은 따로 남는다
+    monkeypatch.setenv("GITHUB_RUN_ID", "8")
+    assert len(_record(monkeypatch, runs)) == 3                               # Actions에서는 자동으로 잡힌다
+
+
+def test_seed_refuses_to_overwrite(tmp_path, monkeypatch):
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text('{"date": "2026-12-21"}\n', encoding="utf-8")
+    monkeypatch.setattr(sil, "RUNS", runs)
+    assert sil.seed(None) == 1
+    assert runs.read_text(encoding="utf-8") == '{"date": "2026-12-21"}\n'
+
+
+# ---------- 찾기: 실패·부분 성공을 삼키지 않는다 ----------
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    """네트워크 없는 discover 환경. 출처·받기·처리를 모두 가짜로 바꾼다."""
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(discover, "CACHE", tmp_path)
+    monkeypatch.setattr(discover, "OUT", tmp_path / "out")
+    monkeypatch.setattr(discover, "LOG", tmp_path / "discovered.jsonl")
+    monkeypatch.setattr(discover, "extra_sources", lambda: [])
+    monkeypatch.setattr(discover, "kostat", lambda *a: [])
+    monkeypatch.setattr(discover, "korea_kr", lambda *a: [
+        {"source": "korea.kr", "post": str(i), "url": f"u{i}", "name": f"문서{i}.pdf"} for i in range(3)])
+    monkeypatch.setattr(discover, "run_isolated", lambda p: {"status": "ok", "engine": "pymupdf"})
+
+    def fetch(url, dest):
+        if url in fetch.bad:
+            raise TimeoutError("timed out")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"%PDF")
+        return "OK 1KB"
+
+    fetch.bad = set()
+    monkeypatch.setattr(discover, "fetch", fetch)
+    return fetch, tmp_path
+
+
+def test_discover_reports_empty_source_and_failed_download(sandbox):
+    fetch, tmp = sandbox
+    fetch.bad = {"u1"}
+    assert discover.discover(3, 1) == 0
+    md = (tmp / "out" / "findings.md").read_text(encoding="utf-8")
+    assert "하나도 못 찾음" in md and "download 문서1.pdf: 실패 (TimeoutError" in md
+    assert "processed=2" in (tmp / "gh_output").read_text(encoding="utf-8")  # 못 받은 것은 '처리'로 세지 않는다
+    assert len((tmp / "discovered.jsonl").read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_discover_fails_when_nothing_was_processed(sandbox):
+    fetch, tmp = sandbox
+    fetch.bad = {"u0", "u1", "u2"}
+    assert discover.discover(3, 1) == 1
+    assert not (tmp / "discovered.jsonl").exists()
+
+
+def test_failed_download_is_retried_then_given_up(sandbox):
+    """한 번 못 받았다고 영영 빼지 않는다. 받아서 처리한 것은 다시 고르지 않는다."""
+    fetch, tmp = sandbox
+    fetch.bad = {"u1"}
+    discover.discover(3, 1)
+    assert discover.seen_urls() == {"u0", "u2"}
+    row = {"url": "u1", "status": "download"}
+    with (tmp / "discovered.jsonl").open("a", encoding="utf-8") as f:
+        f.write((json.dumps(row) + "\n") * (discover.MAX_DOWNLOAD_TRIES - 1))
+    assert discover.seen_urls() == {"u0", "u1", "u2"}
+
+
+def test_env_limit_covers_fully_scanned_document():
+    """모든 쪽이 스캔이면 상태가 warn이 아니라 empty다. OCR·비전이 없으면 이것도 환경 한계다."""
+    assert discover.env_limit(_row(status="empty"))
+    assert not discover.env_limit(_row(status="empty", ocr="rapidocr"))
+    assert not discover.env_limit(_row(status="empty", issues=()))  # 이유 없이 비었으면 고칠 거리
+
+
+@pytest.mark.parametrize("text, status", [
+    ("Korea Forest Service completes wildfire management center in Indonesia", "ok"),  # 영문 보도자료 (12-21 오판)
+    ("산림청은 인도네시아에 산불재난관리센터 구축을 완료했다고 밝혔다", "ok"),
+    ("2010 2.1. 3.4 % -- 12", "empty"),
+])
+def test_process_one_empty_counts_letters_not_only_hangul(tmp_path, monkeypatch, text, status):
+    import korag
+    from korag.graph import IngestResult
+    from korag.schema import Block, Chunk, ParsedDoc, QualityReport
+
+    blocks = [Block("text", text), Block("image", "Picture name that is not body text")]
+    monkeypatch.setattr(korag, "ingest", lambda p, **k: IngestResult(
+        doc=ParsedDoc(str(p), "syhwp", blocks), report=QualityReport(1.0), chunks=[Chunk("x")]))
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: None)
+    monkeypatch.setattr(discover, "OUT", tmp_path)
+    doc = tmp_path / "문서.hwp"
+    doc.write_bytes(b"x" * 30_000)
+    assert discover.process_one(str(doc))["status"] == status
+
+
+def test_cross_check_missing_files_is_not_success(tmp_path, monkeypatch, capsys):
+    import cross_check
+
+    monkeypatch.setattr(cross_check, "HWP", tmp_path)
+    assert cross_check.main() == 1
+    assert "5쌍은 파일이 없어" in capsys.readouterr().out
+
+
+# ---------- Gemini 응답 (네트워크 없이) ----------
+
+@pytest.fixture
+def gemini(monkeypatch):
+    """urlopen을 가짜로 바꾼다. 응답(dict·bytes)이나 예외를 차례로 내놓고, 기다린 시간을 센다."""
+    import io
+
+    def setup(*replies):
+        queue, waits = list(replies), []
+
+        def urlopen(req, timeout=None):
+            assert timeout, "제한 시간 없는 요청"
+            assert "k-secret" not in req.full_url  # 키는 헤더로만
+            r = queue.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return io.BytesIO(r if isinstance(r, bytes) else json.dumps(r).encode())
+
+        monkeypatch.setattr(gemini_vision, "_model_cache", "m")
+        monkeypatch.setattr(gemini_vision, "find_key", lambda: "k-secret")
+        monkeypatch.setattr(gemini_vision.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(gemini_vision.time, "sleep", waits.append)
+        return queue, waits
+
+    return setup
+
+
+def _answer(text=None, reason="STOP"):
+    return {"candidates": [{"content": {"parts": [{"text": text}]} if text else {}, "finishReason": reason}]}
+
+
+def _http(code):
+    return gemini_vision.urllib.error.HTTPError("https://x", code, "x", {}, None)
+
+
+def test_gemini_answers(gemini):
+    gemini(_answer("글"), _answer())
+    assert gemini_vision.gemini_vision(b"p", "q") == "글"
+    assert gemini_vision.gemini_vision(b"p", "q") == ""  # 정상 종료인데 글이 없음 = 빈 쪽
+
+
+@pytest.mark.parametrize("reply, match", [
+    (_answer("잘린 글", "MAX_TOKENS"), "MAX_TOKENS"),
+    (_answer(None, "RECITATION"), "RECITATION"),
+    ({"promptFeedback": {"blockReason": "SAFETY"}}, "SAFETY"),
+    (b"<html>", "Expecting value"),
+])
+def test_gemini_bad_answers_raise_with_reason(gemini, reply, match):
+    gemini(reply)
+    with pytest.raises((RuntimeError, ValueError), match=match) as e:
+        gemini_vision.gemini_vision(b"p", "q")
+    assert "k-secret" not in str(e.value)
+
+
+def test_gemini_retry_is_bounded(gemini):
+    _, waits = gemini(_http(429), _http(503), _answer("글"))
+    assert gemini_vision.gemini_vision(b"p", "q") == "글" and waits == [10, 20]
+    queue, waits = gemini(*[_http(429)] * 6)
+    with pytest.raises(gemini_vision.urllib.error.HTTPError):
+        gemini_vision.gemini_vision(b"p", "q")
+    assert len(queue) == 2 and waits == [10, 20, 30]  # 4번에서 멈춘다
+    queue, waits = gemini(_http(403), _answer("글"))
+    with pytest.raises(gemini_vision.urllib.error.HTTPError):
+        gemini_vision.gemini_vision(b"p", "q")
+    assert len(queue) == 1 and not waits  # 권한 오류는 다시 하지 않는다

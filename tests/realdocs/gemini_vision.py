@@ -71,6 +71,20 @@ def _pick_model() -> str:
     raise RuntimeError(f"쿼터가 있는 flash 모델을 못 찾음: {candidates[:8]}")
 
 
+def _answer_text(data: dict) -> str:
+    """generateContent 응답에서 글만. 막히거나 잘린 답은 이유를 담아 예외로 올린다.
+
+    잘린 글을 그냥 돌려주면 스캔 쪽은 견줄 원문이 없어 검수를 통과해 버린다. 정상 종료(STOP)인데 글이 없으면 빈 쪽이다.
+    """
+    cands = data.get("candidates") or []
+    if not cands:
+        raise RuntimeError(f"Gemini 답 없음 (blockReason={(data.get('promptFeedback') or {}).get('blockReason')})")
+    reason = cands[0].get("finishReason")
+    if reason not in (None, "STOP"):
+        raise RuntimeError(f"Gemini 답이 온전하지 않음 (finishReason={reason})")
+    return "".join(p.get("text", "") for p in (cands[0].get("content") or {}).get("parts") or [])
+
+
 def gemini_vision(png: bytes, prompt: str) -> str:
     body = json.dumps({
         "contents": [{"parts": [
@@ -85,15 +99,12 @@ def gemini_vision(png: bytes, prompt: str) -> str:
                                      headers={"x-goog-api-key": _key(), "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
-                data = json.load(resp)
-            parts = data["candidates"][0]["content"]["parts"]
-            return "".join(p.get("text", "") for p in parts)
+                return _answer_text(json.load(resp))
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 503) and attempt < 3:
                 time.sleep(10 * (attempt + 1))  # 무료 티어 분당 제한 대비
                 continue
             raise
-    return ""
 
 
 _embed_model: str | None = None

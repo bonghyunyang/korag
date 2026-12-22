@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> None:
     for d in manifest["docs"]:
         path = CACHE / d["domain"] / d["file"]
         if not path.exists():
+            print(f"건너뜀 {d['id']}: 파일 없음 ({path.name})")
             continue
         t0 = time.time()
         try:

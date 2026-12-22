@@ -6,7 +6,6 @@
 import json
 import sys
 import time
-import traceback
 from pathlib import Path
 
 from korag import ingest
