@@ -21,8 +21,9 @@ import re
 from typing import Any, Callable, Protocol, runtime_checkable
 
 from .. import pdfutil
-from ..schema import Block, ParsedDoc
-from .base import NoEngineError
+from ..quality import broken_ratio
+from ..schema import Block, ParsedDoc, QualityReport
+from .base import NoEngineError, read_pages
 
 
 @runtime_checkable
@@ -199,7 +200,7 @@ def resolve_ocr(spec: Any) -> OcrEngine | None:
     - None·False·"none"·"off" → None
     - "auto"·True → 설치된 첫 엔진, 하나도 없으면 None (조용히)
     - 이름 → 그 엔진. 등록 안 됐거나 설치 안 됐으면 오류 (조용히 넘어가지 않는다)
-    - 엔진 객체·함수 → 그대로 (함수는 감싼다)
+    - 엔진 객체·함수 → 그대로 (함수는 감싼다). 객체도 `available()`이 거짓이면 오류
     """
     if spec is None or spec is False:
         return None
@@ -215,11 +216,12 @@ def resolve_ocr(spec: Any) -> OcrEngine | None:
                     return _OCR[n]
             return None
         eng = get_ocr(spec.strip())
-        if not _safe_available(eng):
-            hint = ' — pip install "korag[ocr]"' if eng.name == "rapidocr" else ""
-            raise NoEngineError(f"OCR 엔진 '{eng.name}'이 설치되어 있지 않습니다{hint}")
-        return eng
-    return _as_engine(spec)
+    else:
+        eng = _as_engine(spec)
+    if not _safe_available(eng):
+        hint = ' — pip install "korag[ocr]"' if eng.name == "rapidocr" else ""
+        raise NoEngineError(f"OCR 엔진 '{eng.name}'이 설치되어 있지 않습니다{hint}")
+    return eng
 
 
 # ── 파서로 끼우기 ───────────────────────────────────────────────
@@ -227,13 +229,13 @@ def resolve_ocr(spec: Any) -> OcrEngine | None:
 # OCR이 맡는 문제: 글자를 아예 못 읽었거나 깨진 쪽. 표 모양만 어긋난 쪽(table_ragged)은
 # 글을 잘 읽은 쪽이라 OCR로 바꾸면 표가 평문으로 납작해진다 → 맡지 않는다.
 OCR_FIXES = frozenset({"scan_page", "empty", "low_coverage", "broken_chars", "jamo_split", "mojibake", "wrong_script"})
+MOSTLY_BROKEN = 0.3  # 깨진 글자가 이만큼이면 표도 못 쓰는 것으로 보고 OCR에 넘긴다
 
 
 class OcrParser:
     """OCR 엔진을 PDF 엔진 규격(Parser)으로 감싼다. 쪽을 그림으로 떠서 OCR에 넘긴다."""
 
     suffixes = (".pdf",)
-    fixes = OCR_FIXES  # repair가 이 문제가 있는 쪽만 넘긴다
 
     def __init__(self, engine: Any, scale: float = 2.0) -> None:
         self.engine = _as_engine(engine)
@@ -243,16 +245,35 @@ class OcrParser:
     def available(self) -> bool:
         return _safe_available(self.engine) and pdfutil.available()
 
+    def targets(self, doc: ParsedDoc, report: QualityReport) -> set[int | None]:
+        """검수에 걸린 쪽 중 OCR이 맡을 쪽. repair는 이 쪽만 넘긴다.
+
+        표가 있는 쪽이 글자 몇 개(수식·글머리 기호)만 깨졌으면 맡지 않는다. OCR 결과는 평문이라
+        깨진 몇 글자를 고치려다 멀쩡한 표를 잃는다(실문서: 통계청 장래인구추계). 경고는 남고, 비전이 있으면 비전이 맡는다.
+        """
+        codes: dict[int | None, set[str]] = {}
+        for i in report.issues:
+            if i.severe:
+                codes.setdefault(i.page, set()).add(i.code)
+        out = set()
+        for page, found in codes.items():
+            blocks = doc.page_blocks(page)
+            keeps_table = (any(b.kind == "table" for b in blocks) and found & OCR_FIXES == {"broken_chars"}
+                           and broken_ratio("\n".join(b.text for b in blocks)) < MOSTLY_BROKEN)
+            if found & OCR_FIXES and not keeps_table:
+                out.add(page)
+        return out
+
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
-        targets = sorted(pages) if pages else range(1, pdfutil.page_count(path) + 1)
+        texts, errors = read_pages(path, pages, self.scale, self.engine.read)
         blocks: list[Block] = []
-        for page in targets:
-            text = self.engine.read(pdfutil.render_png(path, page, self.scale)) or ""
+        for page, text in texts.items():
             # OCR 글은 마크다운이 아니다. 줄 앞 기호(#, |, -)가 제목·표로 오해되지 않게 글 블록으로만 만든다
             for para in re.split(r"\n\s*\n", text.strip()):
                 if para.strip():
                     blocks.append(Block("text", para.strip(), page=page))
-        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks, meta={"ocr": self.engine.name})
+        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks,
+                         meta={"ocr": self.engine.name, "page_errors": errors})
 
 
 register_ocr(RapidOcrEngine())

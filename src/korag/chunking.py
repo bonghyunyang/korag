@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .schema import Block, Chunk, ParsedDoc
+from .schema import Chunk, ParsedDoc
 
 _LEGAL = [
     (1, re.compile(r"^제\s*\d+\s*편(?=\s|$)")),

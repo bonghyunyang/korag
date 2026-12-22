@@ -21,7 +21,7 @@ src/korag/
   schema.py        Block, ParsedDoc, QualityReport, Chunk (전체가 공유하는 모양)
   markdown.py      마크다운 ↔ Block 변환, 표 다루기
   pdfutil.py       PDF 텍스트 레이어·그림 유무·쪽 그림 뜨기 (pypdfium2)
-  parsers/         엔진 어댑터. base.py에 규격과 시도 순서(DEFAULT_ORDER)
+  parsers/         엔진 어댑터. base.py에 규격과 시도 순서(DEFAULT_ORDER), 쪽 그림 읽기 공용 루프(read_pages)
                    ocr.py에 로컬 OCR 규격(read(png) -> str)·등록부(register_ocr)·OcrParser
   quality.py       쪽 단위 검수 규칙
   chunking.py      한국 문서 구조 청킹

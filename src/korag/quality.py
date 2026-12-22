@@ -42,6 +42,13 @@ def coverage(extracted: str, reference: str) -> float:
     return sum(min(n, got[ch]) for ch, n in ref.items()) / total
 
 
+def broken_ratio(text: str) -> float:
+    """깨진 글자(�·사설 영역·(cid:12))가 전체의 몇 할인가."""
+    chars = [c for c in text if not c.isspace()]
+    broken = sum(1 for c in chars if c == "�" or _is_private(c)) + 6 * len(_CID.findall(text))
+    return broken / len(chars) if chars else 0.0
+
+
 def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
     """글자 깨짐·자모 분리·표 어긋남을 본다."""
     issues: list[Issue] = []
@@ -51,9 +58,9 @@ def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
     if n == 0:
         return issues
 
-    broken = sum(1 for c in chars if c == "�" or _is_private(c)) + 6 * len(_CID.findall(text))
-    if broken / n > 0.02:
-        issues.append(Issue("broken_chars", f"깨진 글자 {broken / n:.0%}", page))
+    broken = broken_ratio(text)
+    if broken > 0.02:
+        issues.append(Issue("broken_chars", f"깨진 글자 {broken:.0%}", page))
 
     jamo = sum(1 for c in chars if _is_jamo(c))
     hangul = sum(1 for c in chars if _is_hangul(c))
@@ -83,6 +90,34 @@ def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
         if len(rows) >= 2 and cells and sum(1 for c in cells if not c) / len(cells) > 0.6:
             issues.append(Issue("table_sparse", "표의 빈 칸이 60%를 넘음", page, severe=False))
     return issues
+
+
+# 글자 층 자체가 깨진 PDF에서 못 믿을 글자들. (문제 코드, 못 믿을 글자, 그런 글자 몇 개가 원래 글자 하나인가)
+# 자모는 한 글자가 최대 3개로, UTF-8이 latin-1로 풀리면 한글 한 글자가 3개로 나온다.
+_UNTRUSTED = (
+    ("broken_chars", re.compile("[\ue000-\uf8ff\ufffd]"), 1),
+    ("jamo_split", re.compile("[\u1100-\u11ff\u3131-\u318e]"), 3),
+    ("mojibake", re.compile("[\u0080-\u00ff]"), 3),
+)
+
+
+def _reference_coverage(extracted: str, ref: str) -> float:
+    """텍스트 레이어(ref)에 견줘 얼마나 읽혔는가.
+
+    글자 층이 깨진 쪽은 깨진 글자를 기준으로 삼으면 OCR이 제대로 읽을수록 "누락"이 된다. 그런 쪽은
+    멀쩡한 글자만 맞춰 보고, 깨진 자리는 글자 수로만 본다(내용이 빠진 결과까지 통과시키지 않게).
+    """
+    codes = {i.code for i in check_blocks([Block("text", ref)])}
+    healthy, lost = _CID.sub("\ufffd", ref), 0.0
+    if not codes & {code for code, _, _ in _UNTRUSTED}:
+        return coverage(extracted, ref)
+    for code, chars, per_char in _UNTRUSTED:
+        if code in codes:
+            healthy, n = chars.subn("", healthy)
+            lost += n / per_char
+    healthy_n = len(_plain(healthy))
+    amount = min(1.0, len(_plain(extracted)) / max(1.0, healthy_n + lost))
+    return min(amount, coverage(extracted, healthy)) if healthy_n >= 30 else amount
 
 
 def inspect(
@@ -116,7 +151,7 @@ def inspect(
         ref_n = len(_plain(ref))
 
         if ref_n >= 30:
-            cov = coverage(extracted, ref)
+            cov = _reference_coverage(extracted, ref)
             if cov < min_coverage:
                 issues.append(Issue("low_coverage", f"원문 글자의 {cov:.0%}만 읽힘", page))
         elif got < 20 and page is not None and image_pages and page in image_pages:

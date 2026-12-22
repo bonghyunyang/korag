@@ -99,11 +99,19 @@ def image_pages(path: str) -> set[int]:
         pdf.close()
 
 
+# 쪽 그림의 픽셀 상한. A4를 scale=2로 뜨면 약 200만, A0 포스터는 약 3,200만이다. PDF 쪽은 한 변이 14,400pt까지 될 수 있어
+# 그대로 뜨면 8억 픽셀(메모리 수 GB)이 되고, OCR 쪽 PIL은 약 1.8억 픽셀부터 "압축 폭탄"으로 보고 열기를 거부한다.
+MAX_RENDER_PIXELS = 40_000_000
+
+
 def render_png(path: str, page: int, scale: float = 2.0) -> bytes:
-    """한 쪽을 PNG 그림으로. 비전 모델에 넘길 때 쓴다."""
+    """한 쪽을 PNG 그림으로. OCR·비전 모델에 넘길 때 쓴다. 너무 큰 쪽은 픽셀 상한에 맞춰 줄여서 뜬다."""
     pdf = _pdfium().PdfDocument(path)
     try:
-        image = pdf[page - 1].render(scale=scale).to_pil()
+        pdf_page = pdf[page - 1]
+        width, height = pdf_page.get_size()
+        scale = min(scale, (MAX_RENDER_PIXELS / max(width * height, 1.0)) ** 0.5)
+        image = pdf_page.render(scale=scale).to_pil()
         buf = io.BytesIO()
         image.save(buf, format="PNG")
         return buf.getvalue()

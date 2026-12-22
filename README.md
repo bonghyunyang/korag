@@ -146,7 +146,10 @@ result = ingest("보도자료.pdf", ocr=False)       # turn it off
 
 - Only pages that **failed inspection** (scan-only page, broken glyphs, missing text …) are rendered
   and read by OCR. Pages that passed are never touched. Pages whose only problem is a misaligned
-  table are not given to OCR (it would flatten the table into plain text).
+  table, or a few broken glyphs on a page that has a table, are not given to OCR (it would flatten
+  the table into plain text); the warning stays and `vision=` takes them if given.
+- Measured on real documents only for **scan-only pages** (table below). Recovery of broken-glyph pages
+  is covered by tests on synthetic PDFs, not yet verified on a real document.
 - The log says which OCR engine fixed how many pages: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`.
 - With no OCR package installed, behaviour is exactly as before: the scan page is flagged (`scan_page`).
 - The Korean recognition model (~13 MB) is downloaded by rapidocr the first time it reads a page,
@@ -306,7 +309,7 @@ On top of that, a **daily self-improvement loop** (`.github/workflows/self-impro
 processes documents it has never seen before — sampled from government press releases
 (korea.kr, Statistics Korea: PDF, HWP, HWPX, XLSX, XLS) plus `tests/realdocs/sources.json`.
 When something breaks, Claude fixes the code and adds a regression test; the change lands on
-`main` only if the full test suite, a re-run of that day's documents, and the fixed-corpus
+`main` only if the full test suite, a re-run of that day's problem documents, and the fixed-corpus
 gates above all pass. Otherwise it is left as a pull request for review. Every processed
 document is logged in `tests/realdocs/discovered.jsonl`.
 

@@ -20,7 +20,7 @@ from korag import ingest
 from korag import evalset
 from korag.chunking import chunk
 from korag.cli import main
-from korag.parsers import PyMuPDFParser, VisionParser, get
+from korag.parsers import VisionParser, get
 from korag.retrieval import HybridIndex
 from korag.schema import Block, ParsedDoc
 

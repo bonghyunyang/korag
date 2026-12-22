@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Callable, Protocol, runtime_checkable
 
+from .. import pdfutil
 from ..schema import ParsedDoc
 
 
@@ -58,6 +59,40 @@ def get(name: str) -> Parser:
     if name not in _REGISTRY:
         raise NoEngineError(f"등록되지 않은 엔진: {name}")
     return _REGISTRY[name]
+
+
+MAX_PAGE_FAILURES = 2  # 이만큼 실패하면 엔진 자체의 문제(한도 초과·서버 다운)로 보고 나머지 쪽은 시도하지 않는다
+
+
+def read_pages(
+    path: str, pages: set[int] | None, scale: float, read: Callable[[bytes], str]
+) -> tuple[dict[int, str], list[str]]:
+    """쪽을 그림으로 떠서 `read`로 읽는다(OCR·비전 공용). (쪽 → 글, 실패 기록)을 돌려준다.
+
+    - `pages`를 준 경우(검수에 걸린 쪽 고치기): 한 쪽이 실패해도 읽은 쪽은 살린다. 실패가 MAX_PAGE_FAILURES번 쌓이면
+      그만둔다 (비전 API는 실패 한 번에 재시도 대기만 1분이라 끝까지 두드리면 안 된다).
+      실패는 호출한 쪽이 반드시 로그에 남긴다. 한 쪽도 못 읽었으면 첫 예외를 그대로 올린다.
+    - 문서 전체를 읽는 경우: 빠진 쪽이 있는 문서를 "읽기 완료"로 내놓지 않도록 첫 실패에서 예외를 올린다.
+    """
+    targets = sorted(pages) if pages else list(range(1, pdfutil.page_count(path) + 1))
+    texts: dict[int, str] = {}
+    errors: list[str] = []
+    first: Exception | None = None
+    for i, page in enumerate(targets):
+        try:
+            texts[page] = read(pdfutil.render_png(path, page, scale)) or ""
+        except Exception as e:
+            if not pages:
+                raise
+            first = first or e
+            errors.append(f"실패 ({type(e).__name__}: {e}) — {page}쪽")
+            if len(errors) >= MAX_PAGE_FAILURES:
+                if targets[i + 1:]:
+                    errors[-1] += f", 남은 {targets[i + 1:]}쪽은 시도하지 않음"
+                break
+    if first is not None and not texts:
+        raise first
+    return texts, errors
 
 
 def engines_for(path: str, extra: dict[str, Parser] | None = None) -> list[Parser]:

@@ -13,6 +13,7 @@ from typing import Any, Callable
 from .. import pdfutil
 from ..markdown import markdown_to_blocks
 from ..schema import Block, ParsedDoc
+from .base import read_pages
 
 _PAGE_MARK = re.compile(r"<!-- korag-page (\d+) -->")
 
@@ -146,6 +147,10 @@ class VisionParser:
                 ]
             )
             out = self.model.invoke([msg])
+            meta = getattr(out, "response_metadata", None) or {}
+            reason = str(meta.get("finish_reason") or meta.get("stop_reason") or "")
+            if reason.lower() in ("length", "max_tokens"):  # 스캔 쪽은 견줄 원문이 없어, 잘린 글도 검수를 통과해 버린다
+                raise RuntimeError(f"비전 모델의 답이 길이 제한에서 잘렸습니다 ({reason})")
             content = getattr(out, "content", out)
             if isinstance(content, list):  # 블록 목록으로 답하는 모델
                 content = "".join(c.get("text", "") if isinstance(c, dict) else str(c) for c in content)
@@ -154,10 +159,9 @@ class VisionParser:
         return fn(png, self.prompt)
 
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
-        targets = sorted(pages) if pages else range(1, pdfutil.page_count(path) + 1)
+        texts, errors = read_pages(path, pages, self.scale, self._read)
         blocks: list[Block] = []
-        for page in targets:
-            md = self._read(pdfutil.render_png(path, page, self.scale))
+        for page, md in texts.items():
             md = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", md.strip())
             blocks.extend(markdown_to_blocks(md, page=page))
-        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+        return ParsedDoc(source=str(path), engine=self.name, blocks=blocks, meta={"page_errors": errors})

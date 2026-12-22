@@ -7,7 +7,7 @@ import pytest
 
 from korag import ingest
 from korag.parsers import (
-    FunctionOcr, NoEngineError, OcrParser, RapidOcrEngine, VisionParser, get, register_ocr, resolve_ocr,
+    FunctionOcr, NoEngineError, OcrParser, RapidOcrEngine, get, register_ocr, resolve_ocr,
 )
 from korag.parsers import base, ocr as ocr_mod
 from korag.parsers.ocr import layout_lines

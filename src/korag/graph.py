@@ -122,9 +122,8 @@ def build_ingest_graph(
         parser = queue.pop(0)
         doc, report, facts = state["doc"], state["report"], state.get("facts", {})
         bad = report.bad_pages
-        fixes = getattr(parser, "fixes", None)
-        if fixes is not None:  # 맡는 문제가 정해진 엔진(OCR): 그 문제가 있는 쪽만 넘긴다
-            bad = {i.page for i in report.issues if i.severe and i.code in fixes}
+        if isinstance(parser, OcrParser):  # OCR은 표를 평문으로 만든다 → 맡을 쪽을 스스로 고른다
+            bad = parser.targets(doc, report)
             if not bad:
                 return {"queue": queue, "log": [f"{parser.name}: 맡을 쪽 없음 (표 어긋남 등은 OCR로 고치지 않는다)"]}
         try:
@@ -137,14 +136,15 @@ def build_ingest_graph(
             pages = {p for p in bad if p is not None}
             cand = parser.parse(state["path"], pages=pages)
             cand_report = inspect(cand, pages=pages, min_coverage=min_coverage, **facts)
-            fixed = pages - {p for p in cand_report.bad_pages if p is not None}
-            # 완전히 통과하지 못해도, 깨짐 없이 내용이 늘었으면 부분 개선으로 받아들인다.
-            # (예: 글이 거의 없는 그림 표지를 비전이 읽으면 제목 한 줄만 나온다 — 없는 것보다 낫다)
-            broken = {"broken_chars", "jamo_split", "mojibake", "wrong_script"}
 
             def _nchars(d: ParsedDoc, p: int) -> int:
                 return sum(len(t) for b in d.page_blocks(p) for t in b.text.split())
 
+            # 아무것도 못 읽은 쪽은 '문제 없음'으로 나와도 고친 것이 아니다 — 갈아 끼우면 있던 글이 사라진다
+            fixed = {p for p in pages - cand_report.bad_pages if _nchars(cand, p)}
+            # 완전히 통과하지 못해도, 깨짐 없이 내용이 늘었으면 부분 개선으로 받아들인다.
+            # (예: 글이 거의 없는 그림 표지를 비전이 읽으면 제목 한 줄만 나온다 — 없는 것보다 낫다)
+            broken = {"broken_chars", "jamo_split", "mojibake", "wrong_script"}
             improved = set()
             for p in pages - fixed:
                 codes = {i.code for i in cand_report.issues if i.page == p and i.severe}
@@ -153,7 +153,7 @@ def build_ingest_graph(
             msg = f"{parser.name}: {sorted(pages)}쪽 다시 읽음 → {sorted(fixed) or '없음'}쪽 교체"
             if improved:
                 msg += f", {sorted(improved)}쪽 부분 개선"
-            log = [msg]
+            log = [msg] + [f"{parser.name}: {e}" for e in cand.meta.get("page_errors", [])]
             if isinstance(parser, OcrParser):
                 log.append(f"OCR({parser.engine.name}): {len(pages)}쪽 읽어 {len(fixed | improved)}쪽 고침")
             return {"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": log}
@@ -175,25 +175,26 @@ def build_ingest_graph(
             return {"log": []}
         vp = VisionParser(vision, prompt=IMAGE_PROMPT)
         blocks = list(doc.blocks)
-        added = []
+        added, stopped = [], []
         for p in sorted(image_pages):
             page_blocks = doc.page_blocks(p)
             text_n = sum(len(t) for b in page_blocks for t in b.text.split())
-            if text_n < 20:  # 스캔·빈 쪽은 repair(전체 비전)의 몶
+            if text_n < 20:  # 스캔·빈 쪽은 repair(전체 비전)의 몫
                 continue
             if any(b.kind == "image" and b.text for b in page_blocks):  # 이미 설명 있음
                 continue
             try:
                 desc = vp._read(pdfutil.render_png(state["path"], p, 2.0)).strip()
             except Exception as e:
-                return {"log": [f"그림 설명 중단 ({type(e).__name__}: {e})"]}
+                stopped = [f"그림 설명 중단 ({type(e).__name__}: {e}) — {p}쪽부터"]  # 앞에서 얻은 설명은 살린다
+                break
             if desc and not desc.startswith("없음"):
                 idx = max(i for i, b in enumerate(blocks) if b.page == p)
                 blocks.insert(idx + 1, Block("image", desc, page=p))
                 added.append(p)
         if not added:
-            return {"log": ["그림 설명: 추가할 쪽 없음"]}
-        return {"doc": replace(doc, blocks=blocks), "log": [f"그림 설명 추가: {added}쪽"]}
+            return {"log": stopped or ["그림 설명: 추가할 쪽 없음"]}
+        return {"doc": replace(doc, blocks=blocks), "log": [f"그림 설명 추가: {added}쪽"] + stopped}
 
     def make_chunks(state: IngestState) -> dict:
         chunks = chunk_doc(state["doc"], **chunk_options)
@@ -264,7 +265,7 @@ class BatchResult:
 
 
 def ingest_many(src: str | Path | Iterable[str | Path], **options: Any) -> BatchResult:
-    """폴더(하위 폴더 포함)나 경로 목록을 전부 수집한다.
+    """폴더(하위 폴더 포함)나 파일 하나, 경로 목록을 전부 수집한다.
 
     한 파일의 실패가 전체를 멈추지 않고, 실패·경고가 요약(summary)에 모인다.
     폴더 모드에서는 지원 외 확장자를 건너뛰고(skipped에 기록), 경로를 직접 준 목록에서는
@@ -279,8 +280,8 @@ def ingest_many(src: str | Path | Iterable[str | Path], **options: Any) -> Batch
             if p.is_file():
                 (paths if p.suffix.lower() in DEFAULT_ORDER else skipped).append(p)
         skipped = [str(p) for p in skipped]
-    else:
-        paths = [Path(p) for p in src]  # type: ignore[union-attr]
+    else:  # 경로 하나(문자열)를 그대로 돌면 글자마다 파일로 여긴다
+        paths = [Path(p) for p in ([src] if isinstance(src, (str, Path)) else src)]
 
     graph = build_ingest_graph(**options)
     results: list[IngestResult] = []
