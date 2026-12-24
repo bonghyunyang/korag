@@ -90,7 +90,7 @@ def _units(doc: ParsedDoc) -> list[_Unit]:
             units.append(_Unit(b.text, "table", b.page, path.current(), 1))
             continue
         if b.kind == "image":
-            if b.text and not b.meta.get("placeholder"):
+            if b.content:
                 units.append(_Unit(f"[그림: {b.text}]", "text", b.page, path.current(), 3))
             continue
         first = True  # 이어 붙이기는 같은 문단 안에서만 한다

@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Callable, Protocol, runtime_checkable
 
 from .. import pdfutil
-from ..schema import ParsedDoc
+from ..schema import Block, ParsedDoc
+from .office import SlideReader
 
 
 @runtime_checkable
@@ -28,7 +29,7 @@ class NoEngineError(RuntimeError):
 _REGISTRY: dict[str, Parser] = {}
 
 # 확장자별 기본 시도 순서. 앞 엔진이 검수에서 떨어지면 다음 엔진이 고친다.
-# PDF의 "ocr"(로컬 OCR, `ocr=`)과 "vision"(비전 모델, `vision=`)은 ingest에 넘긴 것으로 채워진다.
+# PDF·PPTX의 "ocr"(로컬 OCR, `ocr=`)과 "vision"(비전 모델, `vision=`)은 ingest에 넘긴 것으로 채워진다.
 # 무료 로컬 OCR이 먼저 고치고, 그래도 남은 쪽만 비전 모델이 맡는다(비용 절감).
 DEFAULT_ORDER: dict[str, list[str]] = {
     ".pdf": ["opendataloader", "pymupdf", "ocr", "vision"],
@@ -36,7 +37,7 @@ DEFAULT_ORDER: dict[str, list[str]] = {
     ".hwpx": ["syhwp"],
     ".hml": ["hwpml"],
     ".docx": ["docx"],
-    ".pptx": ["pptx"],
+    ".pptx": ["pptx", "ocr", "vision"],
     ".xlsx": ["xlsx"],
     ".xls": ["xls"],
     ".md": ["text"],
@@ -65,22 +66,42 @@ MAX_PAGE_FAILURES = 2  # 이만큼 실패하면 엔진 자체의 문제(한도 �
 
 
 def read_pages(
-    path: str, pages: set[int] | None, scale: float, read: Callable[[bytes], str]
-) -> tuple[dict[int, str], list[str]]:
-    """쪽을 그림으로 떠서 `read`로 읽는다(OCR·비전 공용). (쪽 → 글, 실패 기록)을 돌려준다.
+    path: str,
+    pages: set[int] | None,
+    scale: float,
+    read: Callable[[bytes], str],
+    to_blocks: Callable[[str, int], list[Block]],
+) -> tuple[list[Block], list[str]]:
+    """쪽을 그림으로 보고 `read`로 읽는다(OCR·비전 공용). (블록, 실패 기록)을 돌려준다.
+
+    PDF는 쪽을 통째로 그림으로 뜬다. PPTX는 그려 주는 엔진이 없어 슬라이드에 든 그림만 읽어 그 자리에 넣고,
+    그림에 안 나오는 제목·글상자·표·노트는 그대로 둔다.
 
     - `pages`를 준 경우(검수에 걸린 쪽 고치기): 한 쪽이 실패해도 읽은 쪽은 살린다. 실패가 MAX_PAGE_FAILURES번 쌓이면
       그만둔다 (비전 API는 실패 한 번에 재시도 대기만 1분이라 끝까지 두드리면 안 된다).
       실패는 호출한 쪽이 반드시 로그에 남긴다. 한 쪽도 못 읽었으면 첫 예외를 그대로 올린다.
     - 문서 전체를 읽는 경우: 빠진 쪽이 있는 문서를 "읽기 완료"로 내놓지 않도록 첫 실패에서 예외를 올린다.
     """
-    targets = sorted(pages) if pages else list(range(1, pdfutil.page_count(path) + 1))
-    texts: dict[int, str] = {}
+    notes: list[str] = []
+    if Path(path).suffix.lower() == ".pptx":
+        slides = SlideReader(path, pages)
+        count = slides.count
+
+        def read_page(page: int) -> list[Block]:
+            return slides.read(page, read, to_blocks, notes)
+    else:
+        count = 0 if pages else pdfutil.page_count(path)
+
+        def read_page(page: int) -> list[Block]:
+            return to_blocks(read(pdfutil.render_png(path, page, scale)) or "", page)
+
+    targets = sorted(pages) if pages else list(range(1, count + 1))
+    done: dict[int, list[Block]] = {}
     errors: list[str] = []
     first: Exception | None = None
     for i, page in enumerate(targets):
         try:
-            texts[page] = read(pdfutil.render_png(path, page, scale)) or ""
+            done[page] = read_page(page)
         except Exception as e:
             if not pages:
                 raise
@@ -90,9 +111,9 @@ def read_pages(
                 if targets[i + 1:]:
                     errors[-1] += f", 남은 {targets[i + 1:]}쪽은 시도하지 않음"
                 break
-    if first is not None and not texts:
+    if first is not None and not done:
         raise first
-    return texts, errors
+    return [b for blocks in done.values() for b in blocks], notes + errors
 
 
 def engines_for(path: str, extra: dict[str, Parser] | None = None) -> list[Parser]:

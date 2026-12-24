@@ -155,6 +155,21 @@
       "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261100235&bbs_seq=20261100141&bbs_id=LOCAL5",
       "name": "2026년_하반기_지역별사업체노동력조사_조사표_사업체용.hwpx",
       "why": "고용노동부 지역별사업체노동력조사 조사표 한글판. 보도자료가 아닌 hwpx에서 표 9개와 그림 4개로 짠 기입 서식 읽기를 시험 (같은 글에 엑셀판도 있어 비교 가능)"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/jungbu/common/downloadFile.do?file_seq=20261101386&bbs_seq=20261100713&bbs_id=LOCAL1",
+      "name": "2026_11월_사업체노동력조사_조사표_동향.hwpx",
+      "why": "고용노동부 사업체노동력조사 동향 조사표 한글판. 보도자료가 아닌 hwpx에서 표 15개와 그림 12개로 짠 기입 서식 읽기를 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/jungbu/common/downloadFile.do?file_seq=20261101391&bbs_seq=20261100713&bbs_id=LOCAL1",
+      "name": "2026_11월_사업체노동력조사_조사표_사업체.xlsx",
+      "why": "고용노동부 사업체노동력조사 사업체용 조사표 엑셀판. 앞장은 병합 칸 231곳으로 짠 기입 서식이고 뒷장은 그림 한 장뿐이라, 서식형 엑셀과 글자 없는 시트 처리를 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261100237&bbs_seq=20261100141&bbs_id=LOCAL5",
+      "name": "2026년_하반기_지역별사업체노동력조사_조사표_사업체용.xlsx",
+      "why": "고용노동부 지역별사업체노동력조사 조사표 엑셀판. 앞장에 병합 칸 174곳과 그림 6개가 있고, 같은 내용의 한글판(hwpx)과 결과를 견줄 수 있음"
     }
   ]
 }

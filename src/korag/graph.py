@@ -10,6 +10,7 @@ PDF 엔진 순서와 `ocr`·`vision`·`engines` 정책:
   - 기본: opendataloader → pymupdf → ocr(로컬 OCR) → vision(비전 모델). 설치·지정된 것만 쓴다
   - ocr="auto"(기본)는 설치된 OCR 엔진이 있을 때만 끼운다. 없으면 예전과 똑같이 scan_page 경고로 끝난다
   - OCR이 먼저 고치고, 그래도 남은 쪽만 비전 모델이 맡는다 (비용 절감)
+  - PPTX도 같다: pptx → ocr → vision. 글 없이 그림만 있는 장의 그림을 읽는다
   - engines=를 직접 주면 그 목록만 그대로 쓴다 (ocr·vision을 덧붙이지 않는다). OCR도 쓰려면
     목록에 OcrParser(엔진)를 넣는다
 """
@@ -29,6 +30,7 @@ from .enrich import summarize_tables
 from .parsers import NoEngineError, VisionParser, engines_for
 from .parsers.ocr import OcrParser, resolve_ocr
 from .parsers.base import Parser
+from .parsers.office import PptxParser, picture_slides
 from .quality import inspect
 from .schema import Block, Chunk, ParsedDoc, QualityReport
 
@@ -65,7 +67,7 @@ def build_ingest_graph(
 
     vision: 그림을 읽을 수 있는 채팅 모델(또는 `(png, prompt) -> str` 함수). 주면 마지막 수단으로 쓴다.
     ocr: 로컬 OCR. "auto"(기본, 설치된 것 중 첫 번째·없으면 끔) · 이름("rapidocr") · 엔진 객체 ·
-        `png -> str` 함수 · False/"none"(끄기). PDF에서 검수에 걸린 쪽만 읽고, 비전보다 먼저 쓴다.
+        `png -> str` 함수 · False/"none"(끄기). PDF·PPTX에서 검수에 걸린 쪽만 읽고, 비전보다 먼저 쓴다.
     llm: 표 요약용 채팅 모델. 주면 표 조각에 요약을 붙인다.
     engines: 시도할 엔진을 직접 지정(순서대로). 안 주면 설치된 엔진에서 자동 선택.
     describe_images: True면 글이 있으면서 그림도 있는 PDF 쪽의 차트·도표를 비전 모델로 설명해 붙인다.
@@ -89,7 +91,13 @@ def build_ingest_graph(
                 f"{Path(path).suffix} 파일을 읽을 엔진이 없습니다. `korag doctor`로 설치 상태를 확인하세요."
             )
         facts: dict = {}
-        if Path(path).suffix.lower() == ".pdf" and pdfutil.available():
+        suffix = Path(path).suffix.lower()
+        if suffix == ".pptx" and PptxParser().available():
+            try:
+                facts = {"image_pages": picture_slides(path)}
+            except Exception as e:  # 손상된 파일 등
+                return {"queue": queue, "facts": facts, "log": [f"슬라이드 그림 확인 실패: {e}"]}
+        if suffix == ".pdf" and pdfutil.available():
             try:
                 facts = {"raw_text": pdfutil.text_layer(path), "image_pages": pdfutil.image_pages(path)}
             except Exception as e:  # 암호 걸린 PDF 등
@@ -122,10 +130,10 @@ def build_ingest_graph(
         parser = queue.pop(0)
         doc, report, facts = state["doc"], state["report"], state.get("facts", {})
         bad = report.bad_pages
-        if isinstance(parser, OcrParser):  # OCR은 표를 평문으로 만든다 → 맡을 쪽을 스스로 고른다
+        if isinstance(parser, (OcrParser, VisionParser)):  # 그림으로 읽어서 나아질 쪽만 스스로 고른다
             bad = parser.targets(doc, report)
             if not bad:
-                return {"queue": queue, "log": [f"{parser.name}: 맡을 쪽 없음 (표 어긋남 등은 OCR로 고치지 않는다)"]}
+                return {"queue": queue, "log": [f"{parser.name}: 맡을 쪽 없음 (그림으로 다시 읽어 고칠 문제가 아니다)"]}
         try:
             if None in bad:  # 쪽 개념이 없는 문서는 통째로 다시 읽는다
                 cand = parser.parse(state["path"])
@@ -138,7 +146,7 @@ def build_ingest_graph(
             cand_report = inspect(cand, pages=pages, min_coverage=min_coverage, **facts)
 
             def _nchars(d: ParsedDoc, p: int) -> int:
-                return sum(len(t) for b in d.page_blocks(p) for t in b.text.split())
+                return sum(len(t) for b in d.page_blocks(p) for t in b.content.split())
 
             # 아무것도 못 읽은 쪽은 '문제 없음'으로 나와도 고친 것이 아니다 — 갈아 끼우면 있던 글이 사라진다
             fixed = {p for p in pages - cand_report.bad_pages if _nchars(cand, p)}
@@ -171,7 +179,7 @@ def build_ingest_graph(
         """글자 검수는 통과했지만 그림도 있는 쪽: 차트 속 숫자를 비전으로 뽑아 image 블록으로 붙인다."""
         doc = state["doc"]
         image_pages = state.get("facts", {}).get("image_pages") or set()
-        if not image_pages or not pdfutil.available():
+        if not image_pages or Path(state["path"]).suffix.lower() != ".pdf" or not pdfutil.available():
             return {"log": []}
         vp = VisionParser(vision, prompt=IMAGE_PROMPT)
         blocks = list(doc.blocks)

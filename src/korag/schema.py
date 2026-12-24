@@ -18,6 +18,11 @@ class Block:
     level: int = 0  # 제목일 때만 사용 (1이 가장 큰 제목)
     meta: dict = field(default_factory=dict)
 
+    @property
+    def content(self) -> str:
+        """문서에서 실제로 읽은 글. 아직 못 읽은 그림의 자리표시에 붙은 이름("Picture 1")은 읽은 글이 아니다."""
+        return "" if self.meta.get("placeholder") else self.text
+
     def to_markdown(self) -> str:
         if self.kind == "heading":
             return "#" * max(1, min(self.level or 1, 6)) + " " + self.text

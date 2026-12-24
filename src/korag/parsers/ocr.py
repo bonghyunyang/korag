@@ -8,8 +8,8 @@ OCR 엔진은 "쪽 그림(PNG 바이트)을 받아 글(str)을 돌려주는 것"
     ocr=my_fn           png 바이트 -> str 함수
     ocr=False / "none"  끄기
 
-PDF에서 시도 순서는 opendataloader → pymupdf → ocr → vision 이다.
-OCR은 검수에 걸린 쪽만 그림으로 떠서 읽고, 그래도 남은 쪽만 비전 모델이 맡는다.
+PDF에서 시도 순서는 opendataloader → pymupdf → ocr → vision, PPTX에서는 pptx → ocr → vision 이다.
+OCR은 검수에 걸린 쪽만 그림으로 떠서(PPTX는 장에 든 그림을) 읽고, 그래도 남은 쪽만 비전 모델이 맡는다.
 무거운 라이브러리(rapidocr 등)는 실제로 읽을 때 처음 불러온다 → `import korag`는 가볍다.
 """
 
@@ -24,6 +24,7 @@ from .. import pdfutil
 from ..quality import broken_ratio
 from ..schema import Block, ParsedDoc, QualityReport
 from .base import NoEngineError, read_pages
+from .office import is_deck, picture_only_slides
 
 
 @runtime_checkable
@@ -233,9 +234,9 @@ MOSTLY_BROKEN = 0.3  # 깨진 글자가 이만큼이면 표도 못 쓰는 것으
 
 
 class OcrParser:
-    """OCR 엔진을 PDF 엔진 규격(Parser)으로 감싼다. 쪽을 그림으로 떠서 OCR에 넘긴다."""
+    """OCR 엔진을 파서 규격(Parser)으로 감싼다. PDF는 쪽을 그림으로 떠서, PPTX는 장에 든 그림을 OCR에 넘긴다."""
 
-    suffixes = (".pdf",)
+    suffixes = (".pdf", ".pptx")
 
     def __init__(self, engine: Any, scale: float = 2.0) -> None:
         self.engine = _as_engine(engine)
@@ -251,6 +252,8 @@ class OcrParser:
         표가 있는 쪽이 글자 몇 개(수식·글머리 기호)만 깨졌으면 맡지 않는다. OCR 결과는 평문이라
         깨진 몇 글자를 고치려다 멀쩡한 표를 잃는다(실문서: 통계청 장래인구추계). 경고는 남고, 비전이 있으면 비전이 맡는다.
         """
+        if is_deck(doc):
+            return picture_only_slides(report)
         codes: dict[int | None, set[str]] = {}
         for i in report.issues:
             if i.severe:
@@ -265,13 +268,11 @@ class OcrParser:
         return out
 
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
-        texts, errors = read_pages(path, pages, self.scale, self.engine.read)
-        blocks: list[Block] = []
-        for page, text in texts.items():
+        def to_blocks(text: str, page: int) -> list[Block]:
             # OCR 글은 마크다운이 아니다. 줄 앞 기호(#, |, -)가 제목·표로 오해되지 않게 글 블록으로만 만든다
-            for para in re.split(r"\n\s*\n", text.strip()):
-                if para.strip():
-                    blocks.append(Block("text", para.strip(), page=page))
+            return [Block("text", para.strip(), page=page) for para in re.split(r"\n\s*\n", text) if para.strip()]
+
+        blocks, errors = read_pages(path, pages, self.scale, self.engine.read, to_blocks)
         return ParsedDoc(source=str(path), engine=self.name, blocks=blocks,
                          meta={"ocr": self.engine.name, "page_errors": errors})
 

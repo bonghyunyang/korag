@@ -347,7 +347,8 @@ Things you should know before you use it.
   OCR model has limits: earlier measurements on low-resolution two-column scans were not good
   enough for retrieval, and infographic pages come out in rough reading order. OCR text that passes
   inspection is kept and is not sent on to vision, so for such documents use `vision=model, ocr=False`.
-- **Images inside HWP/DOCX/PPTX** are not read (placeholder only). OCR and vision currently cover PDF pages only.
+- **Images inside HWP/DOCX/XLSX** are not read (placeholder only). OCR and vision cover PDF pages and
+  picture-only PPTX slides; a picture on a slide that already has text is not read.
 - HWP and DOCX have no page numbers.
 - The built-in retriever (`HybridIndex`) is for tests and demos.
 - On law.go.kr, **"Save as HWPX" exports less content than "Save as HWP"** (supplementary

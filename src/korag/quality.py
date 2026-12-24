@@ -52,7 +52,7 @@ def broken_ratio(text: str) -> float:
 def check_blocks(blocks: list[Block], page: int | None = None) -> list[Issue]:
     """글자 깨짐·자모 분리·표 어긋남을 본다."""
     issues: list[Issue] = []
-    text = "\n".join(b.text for b in blocks)
+    text = "\n".join(b.content for b in blocks)
     chars = [c for c in text if not c.isspace()]
     n = len(chars)
     if n == 0:
@@ -145,16 +145,18 @@ def inspect(
 
     for page in targets:
         blocks = doc.page_blocks(page)
-        extracted = "\n".join(b.text for b in blocks)
+        extracted = "\n".join(b.content for b in blocks)
         got = len(_plain(extracted))
-        ref = raw_text.get(page, "") if (raw_text and page is not None) else ""
+        # 발표자 노트는 화면에 없는 글이라, 노트가 길어도 화면의 그림을 읽은 것은 아니다
+        shown = len(_plain("\n".join(b.content for b in blocks if not b.meta.get("note"))))
+        ref =raw_text.get(page, "") if (raw_text and page is not None) else ""
         ref_n = len(_plain(ref))
 
         if ref_n >= 30:
             cov = _reference_coverage(extracted, ref)
             if cov < min_coverage:
                 issues.append(Issue("low_coverage", f"원문 글자의 {cov:.0%}만 읽힘", page))
-        elif got < 20 and page is not None and image_pages and page in image_pages:
+        elif shown < 20 and page is not None and image_pages and page in image_pages:
             issues.append(Issue("scan_page", "글자 없이 그림만 있는 쪽(스캔본 추정)", page))
         elif got == 0 and raw_text is None:
             issues.append(Issue("empty", "읽힌 내용이 없음", page))

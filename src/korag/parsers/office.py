@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import datetime as _dt
+import io
 import re
+from typing import Callable
 
 from ..markdown import grid_to_markdown
-from ..schema import Block, ParsedDoc
+from ..pdfutil import MAX_RENDER_PIXELS
+from ..schema import Block, ParsedDoc, QualityReport
 
 _HEADING_STYLE = re.compile(r"(?:heading|제목)\s*(\d)", re.IGNORECASE)
 
@@ -65,43 +68,127 @@ class PptxParser:
             return False
 
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
-        from pptx import Presentation
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-        blocks: list[Block] = []
-
-        def walk(shapes, page: int, title_id: int | None) -> None:
-            # 위에서 아래, 왼쪽에서 오른쪽 순서로 읽는다
-            for shape in sorted(shapes, key=lambda s: ((s.top or 0), (s.left or 0))):
-                if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                    walk(shape.shapes, page, title_id)
-                elif getattr(shape, "has_table", False) and shape.has_table:
-                    grid = [[c.text for c in row.cells] for row in shape.table.rows]
-                    blocks.append(Block("table", grid_to_markdown(grid), page))
-                elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
-                    blocks.append(Block("image", (shape.name or "").strip(), page, meta={"placeholder": True}))
-                elif getattr(shape, "has_chart", False) and shape.has_chart:
-                    chart = shape.chart
-                    title = chart.chart_title.text_frame.text if chart.has_title else ""
-                    blocks.append(Block("image", f"차트 {title}".strip(), page, meta={"chart": True}))
-                elif shape.has_text_frame and shape.shape_id != title_id:
-                    text = "\n".join(p.text for p in shape.text_frame.paragraphs if p.text.strip())
-                    if text:
-                        blocks.append(Block("text", text, page))
-
-        prs = Presentation(path)
-        for n, slide in enumerate(prs.slides, start=1):
-            if pages and n not in pages:
-                continue
-            title = slide.shapes.title
-            if title is not None and title.text_frame.text.strip():
-                blocks.append(Block("heading", title.text_frame.text.strip(), n, level=2))
-            walk(slide.shapes, n, title.shape_id if title is not None else None)
-            if slide.has_notes_slide:
-                note = slide.notes_slide.notes_text_frame.text.strip()
-                if note:
-                    blocks.append(Block("text", f"(발표자 노트) {note}", n))
+        blocks = [b for items in _slides(path, pages)[0].values() for b, _, _ in items]
         return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
+
+
+def _slides(path: str, pages: set[int] | None = None) -> tuple[dict[int, list[tuple]], int]:
+    """({쪽 → [(블록, 그림 도형, 그림이 장에서 차지하는 넓이 비율)]}, 전체 장 수). 그림이 아니면 (블록, None, 0)."""
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+    from pptx.shapes.picture import Picture
+    from pptx.shapes.placeholder import PlaceholderPicture
+
+    prs = Presentation(path)
+    slide_area = max(1, (prs.slide_width or 0) * (prs.slide_height or 0))
+
+    def walk(shapes, page: int, title_id: int | None, zoom: float = 1.0) -> list[tuple]:
+        items: list[tuple] = []
+        # 위에서 아래, 왼쪽에서 오른쪽 순서로 읽는다
+        for shape in sorted(shapes, key=lambda s: ((s.top or 0), (s.left or 0))):
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                # 묶음 안의 크기는 묶음만의 눈금(chExt)으로 적혀 있다 → 슬라이드 넓이로 바꾸는 배율
+                inner = [int(e.get("cx")) * int(e.get("cy")) for e in shape._element.xpath("./p:grpSpPr/a:xfrm/a:chExt")]
+                ratio = (shape.width or 0) * (shape.height or 0) / inner[0] if inner and inner[0] else 1.0
+                items += walk(shape.shapes, page, title_id, zoom * ratio)
+            elif getattr(shape, "has_table", False) and shape.has_table:
+                grid = [[c.text for c in row.cells] for row in shape.table.rows]
+                items.append((Block("table", grid_to_markdown(grid), page), None, 0))
+            elif isinstance(shape, (Picture, PlaceholderPicture)):  # 개체 틀에 넣은 그림은 shape_type이 PICTURE가 아니다
+                block = Block("image", (shape.name or "").strip(), page, meta={"placeholder": True})
+                items.append((block, shape, (shape.width or 0) * (shape.height or 0) * zoom / slide_area))
+            elif getattr(shape, "has_chart", False) and shape.has_chart:
+                chart = shape.chart
+                title = chart.chart_title.text_frame.text if chart.has_title else ""
+                items.append((Block("image", f"차트 {title}".strip(), page, meta={"chart": True}), None, 0))
+            elif shape.has_text_frame and shape.shape_id != title_id:
+                text = "\n".join(p.text for p in shape.text_frame.paragraphs if p.text.strip())
+                if text:
+                    items.append((Block("text", text, page), None, 0))
+        return items
+
+    out: dict[int, list[tuple]] = {}
+    for n, slide in enumerate(prs.slides, start=1):
+        if pages and n not in pages:
+            continue
+        items = out[n] = []
+        title = slide.shapes.title
+        if title is not None and title.has_text_frame and title.text_frame.text.strip():
+            items.append((Block("heading", title.text_frame.text.strip(), n, level=2), None, 0))
+        items += walk(slide.shapes, n, title.shape_id if title is not None else None)
+        note = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+        if note is not None and note.text.strip():
+            items.append((Block("text", f"(발표자 노트) {note.text.strip()}", n, meta={"note": True}), None, 0))
+    return out, len(prs.slides)
+
+
+def picture_slides(path: str) -> set[int]:
+    """그림이 내용인 장. 그림이 장의 절반을 넘거나, 화면에 글이 하나도 없는데(노트는 화면에 없다) 그림이 있는 장이다.
+
+    제목 한 줄짜리 간지에 로고가 붙은 장은 넣지 않는다 (글이 짧은 것이 맞다).
+    """
+    return {n for n, items in _slides(path)[0].items()
+            if any(pic is not None for _, pic, _ in items)
+            and (sum(share for _, _, share in items) >= 0.5
+                 or not any(b.content.strip() for b, _, _ in items if not b.meta.get("note")))}
+
+
+def is_deck(doc: ParsedDoc) -> bool:
+    return doc.source.lower().endswith(".pptx")
+
+
+def picture_only_slides(report: QualityReport) -> set[int | None]:
+    """OCR·비전이 맡을 장. 장에 든 그림만 읽을 수 있으니, 표·글자 문제로 걸린 장은 맡아도 고칠 수 없다."""
+    return {i.page for i in report.issues if i.severe and i.code == "scan_page"}
+
+
+def picture_png(shape) -> bytes:
+    """슬라이드에 놓인 그림을 화면에 보이는 대로(자르기·회전, 투명한 곳은 흰색) PNG로."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(shape.image.blob)).convert("RGBA")
+    w, h = image.size
+    left, top = max(0.0, shape.crop_left), max(0.0, shape.crop_top)  # 음수는 여백을 늘린 것
+    right, bottom = 1 - max(0.0, shape.crop_right), 1 - max(0.0, shape.crop_bottom)
+    if right > left and bottom > top:
+        image = image.crop((int(left * w), int(top * h), max(int(left * w) + 1, round(right * w)),
+                            max(int(top * h) + 1, round(bottom * h))))
+    if shape.rotation:
+        image = image.rotate(-shape.rotation, expand=True)
+    zoom = (MAX_RENDER_PIXELS / (image.width * image.height)) ** 0.5
+    if zoom < 1:
+        image = image.resize((max(1, int(image.width * zoom)), max(1, int(image.height * zoom))))
+    page = Image.new("RGB", image.size, "white")
+    page.paste(image, mask=image.getchannel("A"))
+    buf = io.BytesIO()
+    page.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class SlideReader:
+    """슬라이드에 든 그림을 OCR·비전으로 읽어, 그림이 있던 자리에 읽은 글을 넣는다."""
+
+    def __init__(self, path: str, pages: set[int] | None = None) -> None:
+        self.slides, self.count = _slides(path, pages)
+        self._seen: dict[bytes, str] = {}  # 장마다 되풀이되는 같은 그림(로고 등)은 한 번만 읽는다
+
+    def read(self, page: int, read: Callable[[bytes], str], to_blocks: Callable[[str, int], list[Block]],
+             notes: list[str]) -> list[Block]:
+        """한 장의 블록 전부. `read`의 실패는 그대로 올리고, 열 수 없는 그림은 `notes`에 적고 자리표시로 둔다."""
+        blocks: list[Block] = []
+        for block, shape, _ in self.slides.get(page, []):
+            found: list[Block] = []
+            if shape is not None:
+                try:
+                    png = picture_png(shape)
+                except Exception as e:  # 파일에 없는(연결된) 그림, 그림 라이브러리가 모르는 형식
+                    notes.append(f"그림을 열 수 없음 ({type(e).__name__}: {e}) — {page}쪽 {block.text}")
+                else:
+                    if png not in self._seen:
+                        self._seen[png] = read(png) or ""
+                    found = to_blocks(self._seen[png], page)
+            blocks += found or [block]
+        return blocks
 
 
 def _cell_text(value) -> str:

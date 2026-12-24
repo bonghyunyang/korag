@@ -12,8 +12,9 @@ from typing import Any, Callable
 
 from .. import pdfutil
 from ..markdown import markdown_to_blocks
-from ..schema import Block, ParsedDoc
+from ..schema import Block, ParsedDoc, QualityReport
 from .base import read_pages
+from .office import is_deck, picture_only_slides
 
 _PAGE_MARK = re.compile(r"<!-- korag-page (\d+) -->")
 
@@ -118,14 +119,14 @@ VISION_PROMPT = (
 
 
 class VisionParser:
-    """쪽을 그림으로 떠서 비전 모델에게 읽힌다. 스캔본·복잡한 표의 마지막 수단.
+    """쪽을 그림으로 떠서(PPTX는 장에 든 그림을) 비전 모델에게 읽힌다. 스캔본·복잡한 표의 마지막 수단.
 
     `model`은 LangChain 채팅 모델(그림 입력 지원)이거나
     `(png_bytes, prompt) -> markdown` 꼴의 함수면 된다.
     """
 
     name = "vision"
-    suffixes = (".pdf",)
+    suffixes = (".pdf", ".pptx")
 
     def __init__(self, model: Any, prompt: str = VISION_PROMPT, scale: float = 2.0) -> None:
         self.model = model
@@ -134,6 +135,10 @@ class VisionParser:
 
     def available(self) -> bool:
         return self.model is not None and pdfutil.available()
+
+    def targets(self, doc: ParsedDoc, report: QualityReport) -> set[int | None]:
+        """검수에 걸린 쪽 중 비전이 맡을 쪽. repair는 이 쪽만 넘긴다."""
+        return picture_only_slides(report) if is_deck(doc) else report.bad_pages
 
     def _read(self, png: bytes) -> str:
         if hasattr(self.model, "invoke"):
@@ -159,9 +164,8 @@ class VisionParser:
         return fn(png, self.prompt)
 
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
-        texts, errors = read_pages(path, pages, self.scale, self._read)
-        blocks: list[Block] = []
-        for page, md in texts.items():
-            md = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", md.strip())
-            blocks.extend(markdown_to_blocks(md, page=page))
+        def to_blocks(md: str, page: int) -> list[Block]:
+            return markdown_to_blocks(re.sub(r"^```(?:markdown)?\s*|\s*```$", "", md.strip()), page=page)
+
+        blocks, errors = read_pages(path, pages, self.scale, self._read, to_blocks)
         return ParsedDoc(source=str(path), engine=self.name, blocks=blocks, meta={"page_errors": errors})
