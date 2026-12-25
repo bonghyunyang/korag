@@ -170,6 +170,21 @@
       "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20261100237&bbs_seq=20261100141&bbs_id=LOCAL5",
       "name": "2026년_하반기_지역별사업체노동력조사_조사표_사업체용.xlsx",
       "why": "고용노동부 지역별사업체노동력조사 조사표 엑셀판. 앞장에 병합 칸 174곳과 그림 6개가 있고, 같은 내용의 한글판(hwpx)과 결과를 견줄 수 있음"
+    },
+    {
+      "url": "http://jungang.re.kr/resources/files/journal_ethics_pledge.hwpx",
+      "name": "중앙고고연구_연구윤리규정준수서약서.hwpx",
+      "why": "학술지 중앙고고연구 투고 서식. 보도자료가 아닌 짧은 hwpx에서 서명란이 빈 표 2개와 네모 표시(□) 자가 점검 항목 읽기를 시험"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seouldongbu/common/downloadFile.do?file_seq=20260400694&bbs_seq=20260400383&bbs_id=LOCAL5",
+      "name": "직종별사업체노동력조사_조사표_2026상반기.hwpx",
+      "why": "고용노동부 직종별사업체노동력조사 조사표 한글판. 표 11개와 그림 7개로 짠 기입 서식에 그림 설명 글(원본 그림의 이름·크기)이 숨어 있는 hwpx 읽기를 시험하고, 이미 넣은 엑셀판과 결과를 견줄 수 있음"
+    },
+    {
+      "url": "https://www.moel.go.kr/local/seoul/common/downloadFile.do?file_seq=20251203060&bbs_seq=20251201632&bbs_id=LOCAL5",
+      "name": "2025_12월_사업체노동력조사_조사표_동향.xlsx",
+      "why": "고용노동부 사업체노동력조사 동향 조사표 엑셀판. 한 시트는 병합 칸 159곳으로 짠 기입 서식이고 다른 시트는 칸에 글자가 없어, 서식형 엑셀과 글자 없는 시트 처리를 시험"
     }
   ]
 }
