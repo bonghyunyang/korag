@@ -255,6 +255,21 @@
       "url": "https://knom.korea.ac.kr/api/review-forms/files/4",
       "name": "KNOM_Review_논문투고양식.docx",
       "why": "같은 학회의 논문투고용 워드 양식. 빈 칸과 안내문이 많은 기입용 표가 섞인 워드 문서에서 표 읽기와 검수를 시험"
+    },
+    {
+      "url": "https://knom.korea.ac.kr/api/review-forms/files/3",
+      "name": "KNOM_Review_레터논문_워드_양식.docx",
+      "why": "같은 학회의 레터논문 워드 양식. 1칸짜리 표 2개와 8행 2열 표가 본문에 섞여 있어, 배치용 표와 내용 표를 함께 읽는지 시험"
+    },
+    {
+      "url": "https://accesson.kr/cpkjournal/assets/content/878/%5B%EC%96%91%EC%8B%9D%5D%20title%20page.docx",
+      "name": "한국임상심리학회_논문_표지_양식.docx",
+      "why": "한국임상심리학회 국문 투고 표지 양식. 표 없이 제목·저자·소속·초록 작성 안내가 짧은 문단 26개로 이어지는 워드 문서의 제목 구분과 청킹을 시험"
+    },
+    {
+      "url": "https://www.accesson.kr/rks/assets/content/92/%EC%A0%80%EC%9E%91%EA%B6%8C%EC%9D%B4%EC%96%91%EB%8F%99%EC%9D%98%EC%84%9C.docx",
+      "name": "한국학중앙연구원_RKS_저작권이양동의서.docx",
+      "why": "한국학중앙연구원 학술지(The Review of Korean Studies) 서식. 표 없이 번호 붙은 동의 조항이 이어지는 짧은 워드 문서에서 번호 항목 읽기와 청킹을 시험"
     }
   ]
 }
