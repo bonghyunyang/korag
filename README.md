@@ -68,7 +68,9 @@ korag doctor                    # see which engines (and OCR engines) are ready
 ```
 
 The default PDF engine (OpenDataLoader PDF) requires Java 11+. The core depends only on
-langgraph and langchain-core, so it is easy to carry into air-gapped networks.
+langgraph and langchain-core, so it is easy to carry into air-gapped networks. Without Java (and
+without the AGPL PyMuPDF4LLM), korag falls back to pypdfium2 from `korag[pdf]`, which reads
+digital text pages as plain text.
 
 ## Usage
 
@@ -184,8 +186,12 @@ register_ocr(my_ocr, name="inhouse")     # or register it: ocr="inhouse", and oc
 **Order of engines for PDF pages that fail inspection:**
 
 ```
-opendataloader → pymupdf → ocr (free, local) → vision (paid model, last resort)
+opendataloader → pymupdf → pypdfium2 → ocr (free, local) → vision (paid model, last resort)
 ```
+
+- `pypdfium2` (Apache-2.0 / BSD-3-Clause, already part of `korag[pdf]`) reads digital-text pages
+  with no Java and no AGPL. Tables come out as plain text; use `opendataloader` for table structure.
+  Scanned pages read nothing there and still fall through to `ocr` → `vision`.
 
 - OCR fixes what it can first; only the pages still failing go to `vision=` (saves cost).
   If no OCR engine is installed, passing `vision=` works exactly as before. If OCR is installed and
@@ -256,6 +262,7 @@ route → parse → inspect ─┬─ pass ──────────→ chu
 |---|---|---|---|
 | PDF | OpenDataLoader PDF | Apache-2.0 | Default. Requires Java |
 | PDF | PyMuPDF4LLM | **AGPL-3.0** | Optional: `pip install "korag[pymupdf]"` |
+| PDF (digital text, no Java / no AGPL) | pypdfium2 (PDFium) | Apache-2.0 / BSD-3-Clause | Part of `korag[pdf]`. Plain text only (no table structure) |
 | PDF (scanned pages) | RapidOCR + onnxruntime | Apache-2.0, MIT | Optional: `pip install "korag[ocr]"`. Korean PP-OCRv5 model, only for pages that failed inspection |
 | PDF | vision model | - | Only when you pass `vision=` |
 | HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion |

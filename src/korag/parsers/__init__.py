@@ -6,15 +6,15 @@ from .ocr import (
     resolve_ocr,
 )
 from .office import DocxParser, PptxParser, XlsParser, XlsxParser
-from .pdf import OpenDataLoaderParser, PyMuPDFParser, VisionParser
+from .pdf import OpenDataLoaderParser, PypdfiumParser, PyMuPDFParser, VisionParser
 from .text import TextParser
 
-for _p in (OpenDataLoaderParser(), PyMuPDFParser(), SyhwpParser(), HwpmlParser(), DocxParser(), PptxParser(), XlsxParser(), XlsParser(), TextParser()):
+for _p in (OpenDataLoaderParser(), PyMuPDFParser(), PypdfiumParser(), SyhwpParser(), HwpmlParser(), DocxParser(), PptxParser(), XlsxParser(), XlsParser(), TextParser()):
     register(_p)
 
 __all__ = [
     "DEFAULT_ORDER", "NoEngineError", "Parser", "engines_for", "get", "register", "status",
-    "OpenDataLoaderParser", "PyMuPDFParser", "VisionParser", "SyhwpParser", "HwpmlParser", "DocxParser", "PptxParser", "XlsxParser", "XlsParser", "TextParser",
+    "OpenDataLoaderParser", "PypdfiumParser", "PyMuPDFParser", "VisionParser", "SyhwpParser", "HwpmlParser", "DocxParser", "PptxParser", "XlsxParser", "XlsParser", "TextParser",
     "OcrEngine", "OcrParser", "FunctionOcr", "RapidOcrEngine", "register_ocr", "get_ocr", "ocr_status", "resolve_ocr",
     "AUTO_ORDER", "OCR_FIXES",
 ]

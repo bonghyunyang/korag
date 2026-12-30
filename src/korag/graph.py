@@ -7,7 +7,8 @@
 repair는 문제 있는 쪽만 다음 엔진으로 다시 읽고, 나아진 쪽만 갈아 끼운다.
 
 PDF 엔진 순서와 `ocr`·`vision`·`engines` 정책:
-  - 기본: opendataloader → pymupdf → ocr(로컬 OCR) → vision(비전 모델). 설치·지정된 것만 쓴다
+  - 기본: opendataloader → pymupdf → pypdfium2 → ocr(로컬 OCR) → vision(비전 모델). 설치·지정된 것만 쓴다
+  - pypdfium2는 자바·AGPL 없이 PDF의 글자만 읽는 fallback이다(표는 평문). 스캔 쪽은 ocr·vision으로 넘어간다
   - ocr="auto"(기본)는 설치된 OCR 엔진이 있을 때만 끼운다. 없으면 예전과 똑같이 scan_page 경고로 끝난다
   - OCR이 먼저 고치고, 그래도 남은 쪽만 비전 모델이 맡는다 (비용 절감)
   - PPTX도 같다: pptx → ocr → vision. 글 없이 그림만 있는 장의 그림을 읽는다
