@@ -45,9 +45,17 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) korag-eval/0
 
 # 고르는 형식. 아직 엔진이 없는 옛 형식(.doc·.xls·.ppt)도 넣어 둔다 — 지원이 필요한지 드러나게
 TARGET = (".pdf", ".hwp", ".hwpx", ".docx", ".xlsx", ".pptx", ".hml", ".doc", ".xls", ".ppt")
-MAX_BYTES = 30 * 1024 * 1024
+# 내려받는 파일 크기 상한. 40~49MB 짜리 파워포인트(인사혁신처 적극행정 자료 등)까지 받는다 —
+# 30MB 상한 때는 이런 파일이 '상한 초과'로 빠졌다. 처리 시간은 PER_DOC_TIMEOUT(5분)이 끊고,
+# 파서는 슬라이드 글자와 그림 한 장씩만 올리므로 60MB는 러너 메모리(호스티드 7GB)에서 충분하다.
+MAX_BYTES = 60 * 1024 * 1024
 PER_DOC_TIMEOUT = 300
 MAX_REQUESTS = 60
+
+
+def over_size_limit(size: int) -> bool:
+    """받은 파일이 처리 상한을 넘는가."""
+    return size > MAX_BYTES
 
 
 class Web:
@@ -330,7 +338,7 @@ def discover(n: int, seed: int) -> int:
                "ext": ext_of(c["name"]), "path": str(dest)}
         if not msg.startswith(("OK", "cached")):
             row.update(status="download", error=msg)
-        elif dest.stat().st_size > MAX_BYTES:
+        elif over_size_limit(dest.stat().st_size):
             row.update(status="skipped", error=f"{dest.stat().st_size // 2**20}MB — 상한 초과")
         else:
             row.update(run_isolated(dest))
