@@ -281,6 +281,12 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
   `sources.json`에 워드 직링크 3개(동아대 대학원 국문 학위논문 양식, 고려대 KNOM Review 게재최종·투고 양식)를 넣었다 —
   HTTP 200, python-docx로 열림, 한글 각 343·1530·673자 확인. 루프 프롬프트에 워드 후보 우선과 `layout_lines` 회귀 테스트 안내를 넣었다
 
+### 자바·AGPL 없는 PDF 글자 fallback (12-30)
+
+- 기업·제한 환경(자바 없음, AGPL `pymupdf4llm` 못 씀)을 위해 `PypdfiumParser`(이름 `pypdfium2`, 이미 `korag[pdf]`에 들어 있는 pypdfium2, Apache-2.0/BSD-3-Clause)를 추가했다.
+  PDF 순서는 `opendataloader → pymupdf → pypdfium2 → ocr → vision` — 기존 동작은 그대로 두고, 앞 엔진이 없을 때 글자 PDF를 평문으로 읽는다(표는 평문, 표 구조는 opendataloader의 몫).
+  글자 없는 스캔 쪽은 검수(`scan_page`)에 걸려 전과 같이 `ocr` → `vision`이 맡는다. 재현 테스트는 `tests/test_pypdfium_parser.py`
+
 ## 11. 참고 링크
 
 - OpenDataLoader PDF: https://github.com/opendataloader-project/opendataloader-pdf

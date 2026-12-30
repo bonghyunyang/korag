@@ -80,8 +80,9 @@ ingest("스캔.pdf", ocr=my_ocr)            # 한 번만
 register_ocr(my_ocr, name="inhouse")     # 등록하면 ocr="inhouse", ocr="auto"로도 고름
 ```
 
-**순서 정책** (PDF에서 검수에 걸린 쪽): `opendataloader → pymupdf → ocr(무료·로컬) → vision(유료 모델, 마지막)`
+**순서 정책** (PDF에서 검수에 걸린 쪽): `opendataloader → pymupdf → pypdfium2 → ocr(무료·로컬) → vision(유료 모델, 마지막)`
 
+- `pypdfium2`(Apache-2.0 / BSD-3-Clause, 이미 `korag[pdf]`에 포함)는 자바 없이, AGPL(PyMuPDF4LLM) 없이 글자 PDF를 평문으로 읽습니다(표는 칸 구분 없는 평문). 스캔 쪽은 아무것도 못 읽어 그대로 `ocr → vision`으로 넘어갑니다.
 - OCR이 먼저 고치고 남은 쪽만 비전이 맡습니다(비용 절감). OCR이 설치돼 있지 않으면 `vision=`만 줘도 예전과 똑같습니다.
   OCR이 설치돼 있는데 스캔 쪽을 비전 모델로 읽히고 싶으면(차트·배치는 비전이 낫다) OCR을 끕니다: `ingest(경로, vision=모델, ocr=False)`
 - `engines=[...]`를 직접 주면 그 목록만 씁니다(ocr·vision을 덧붙이지 않음). OCR을 넣으려면 `korag.parsers.OcrParser(엔진)`을 목록에 넣습니다.

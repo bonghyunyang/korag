@@ -1,4 +1,4 @@
-"""PDF 엔진: OpenDataLoader PDF(기본), PyMuPDF4LLM(선택), 비전 모델(마지막 수단)."""
+"""PDF 엔진: OpenDataLoader PDF(기본), PyMuPDF4LLM(선택), pypdfium2(자바·AGPL 없이 글자만), 비전 모델(마지막 수단)."""
 
 from __future__ import annotations
 
@@ -106,6 +106,52 @@ class PyMuPDFParser:
             meta = item.get("metadata", {})
             page = meta.get("page") or meta.get("page_number") or (order[i] if order else i + 1)
             blocks.extend(markdown_to_blocks(item.get("text", ""), page=int(page)))
+        return ParsedDoc(source=str(path), engine=self.name, blocks=pdfutil.decode_equations(path, blocks))
+
+
+_PARA_BREAK = re.compile(r"\n\s*\n+")
+_SPACES = re.compile(r"[ \t]+")
+
+
+def _page_paragraphs(text: str) -> list[str]:
+    """PDF 텍스트 레이어 글을 문단으로 나눈다. 줄바꿈은 \\r\\n으로 오고, 빈 줄이 문단 경계다."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+    lines = [_SPACES.sub(" ", line).strip() for line in text.split("\n")]
+    cleaned = "\n".join(lines).strip()
+    if not cleaned:
+        return []
+    return [para for para in (part.strip() for part in _PARA_BREAK.split(cleaned)) if para]
+
+
+class PypdfiumParser:
+    """pypdfium2(PDFium)로 PDF의 글자(텍스트 레이어)를 쪽마다 꺼낸다 — 자바 없이, AGPL 없이.
+
+    `korag[pdf]`에 이미 들어 있는 pypdfium2(Apache-2.0 / BSD-3-Clause)를 쓴다.
+    - 자바(OpenDataLoader)도 AGPL(PyMuPDF4LLM)도 없는 기업·제한 환경용 글자 fallback이다.
+    - 표는 칸 구분 없이 평문으로 나온다. 표 구조까지 필요하면 opendataloader를 쓴다.
+    - 글자가 없는 스캔 쪽은 아무것도 읽지 못해 검수(`scan_page`·`low_coverage`)에 걸리고,
+      다음 차례인 ocr → vision이 그 쪽만 다시 읽는다.
+    """
+
+    name = "pypdfium2"
+    suffixes = (".pdf",)
+
+    def available(self) -> bool:
+        return pdfutil.available()
+
+    def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(path)
+        blocks: list[Block] = []
+        try:
+            count = len(pdf)
+            targets = range(1, count + 1) if pages is None else sorted(p for p in pages if 1 <= p <= count)
+            for page in targets:
+                text = pdf[page - 1].get_textpage().get_text_range()
+                blocks.extend(Block("text", para, page=page) for para in _page_paragraphs(text))
+        finally:
+            pdf.close()
         return ParsedDoc(source=str(path), engine=self.name, blocks=pdfutil.decode_equations(path, blocks))
 
 

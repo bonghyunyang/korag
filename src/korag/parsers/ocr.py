@@ -8,7 +8,7 @@ OCR 엔진은 "쪽 그림(PNG 바이트)을 받아 글(str)을 돌려주는 것"
     ocr=my_fn           png 바이트 -> str 함수
     ocr=False / "none"  끄기
 
-PDF에서 시도 순서는 opendataloader → pymupdf → ocr → vision, PPTX에서는 pptx → ocr → vision 이다.
+PDF에서 시도 순서는 opendataloader → pymupdf → pypdfium2 → ocr → vision, PPTX에서는 pptx → ocr → vision 이다.
 OCR은 검수에 걸린 쪽만 그림으로 떠서(PPTX는 장에 든 그림을) 읽고, 그래도 남은 쪽만 비전 모델이 맡는다.
 무거운 라이브러리(rapidocr 등)는 실제로 읽을 때 처음 불러온다 → `import korag`는 가볍다.
 """
