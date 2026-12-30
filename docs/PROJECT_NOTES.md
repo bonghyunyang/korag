@@ -264,6 +264,23 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
 - **남은 일**: `layout_lines`는 1단·2단만 구분해, 3단 카드나 계단 모양 배치는 옆 칸 글이 섞인다.
   같은 문서 10쪽은 원본이 "4점 = 5만원"인데 "4점 7만원"으로 읽힌다. 검수는 이런 순서 오류를 못 잡는다
 
+### OCR 읽는 순서·표 경고·자가개선 루프 점검 (12-30)
+
+- **layout_lines 읽는 순서**: 12-25에 남긴 "3단 카드·계단 배치에서 옆 칸 글이 섞인다"를 고쳤다.
+  - 기존: 화면 반을 기준으로 2단만 나눴고, 가운데 짧은 상자가 좌우 목록에 둘 다 세어져 `spanning`이 음수로 떨어졌다.
+  - 수정: 상자 사이 x 틈으로 단을 나누고(단마다 3개 이상 쌓인 글), 여러 단을 가로지르는 제목·각주는 y 띠로 떼어 제자리에 끼우며,
+    남은 영역은 가장 넓은 빈 줄 하나로 나눈 뒤 y로 줄을 묶는다 (`src/korag/parsers/ocr.py`).
+  - 실문서(`행정안전부_2026년_적극행정_마일리지_제도_안내.pptx`) 2·4·7·8·9·10·11·13쪽의 RapidOCR 상자 좌표로 회귀 테스트
+    `tests/test_ocr_layout.py` 12개를 넣었다. 10쪽은 `1점→1만원`, …, `5점→7만원`으로 붙어 읽힌다
+- **table_sparse 거짓 양성**: 병합이 많은 통계표의 빈 칸 비율은 syhwp `Table.grid()`가 병합에 덮인 자리를 빈 칸으로 내놓아 부풀려진 값이었다.
+  (2025년 신혼부부통계 hwp: 병합 413곳짜리 표가 실제 빈 칸 11%인데 69%로 잡힘). `parsers/hwp.py`가 `Table.cells`의 `row_span`·`col_span`으로 병합 칸을 채우고,
+  `parsers/office.py`의 pptx 표도 python-pptx의 `is_merge_origin`·`span_height`·`span_width`로 채운다(엑셀과 같은 규칙).
+  - 실문서 재처리(6개 hwp·hwpx): table_sparse 27건 → 2건(도형 표 t102 1건·격자 배치 상자 1건, 둘 다 실제로 빈 칸). 국민권익위 pptx 4x33 표의 table_sparse도 사라짐
+  - 진짜 빈 표는 그대로 경고한다(테스트 `tests/test_units.py` 3개)
+- **자가개선 루프**: `discover.py` 파일 상한을 30MB → 60MB로 올렸다(40~49MB 파워포인트가 빠지던 것; 처리 시간은 300초 제한이 끊는다).
+  `sources.json`에 워드 직링크 3개(동아대 대학원 국문 학위논문 양식, 고려대 KNOM Review 게재최종·투고 양식)를 넣었다 —
+  HTTP 200, python-docx로 열림, 한글 각 343·1530·673자 확인. 루프 프롬프트에 워드 후보 우선과 `layout_lines` 회귀 테스트 안내를 넣었다
+
 ## 11. 참고 링크
 
 - OpenDataLoader PDF: https://github.com/opendataloader-project/opendataloader-pdf

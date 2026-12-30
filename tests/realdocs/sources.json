@@ -240,6 +240,21 @@
       "url": "https://www.mpm.go.kr/board/file/bbs_0000000000000200/342/FILE_000000100031871/2f327a20469c364fe",
       "name": "1분기_적극행정_교육자료.hwpx",
       "why": "인사혁신처 자료실에 공개된 적극행정 사례 교육자료 한글판. □·ㅇ·* 글머리표가 여러 단계로 이어지고 표 7개가 섞여 있어, 보도자료가 아닌 hwpx의 글머리표 단계와 표 읽기를 시험"
+    },
+    {
+      "url": "https://gramis.donga.ac.kr/gra/ajx_json/UploadMgr/downloadRun.do?qcode=VXBsb2FkTWdyLDEyMTI5MixZ",
+      "name": "동아대학교_대학원_학위논문_작성양식_국문.docx",
+      "why": "동아대학교 대학원 학위논문 국문 양식(MS Word). 표지·인준지·국문초록이 든 워드 논문 양식에서 제목·표 배치와 국문초록 청킹을 시험"
+    },
+    {
+      "url": "https://knom.korea.ac.kr/api/review-forms/files/1",
+      "name": "KNOM_Review_일반논문_워드_양식.docx",
+      "why": "고려대 KNOM Review 논문 게재최종 워드 양식(2026-12-30 등록). 국문 본문·그림·표·참고문헌이 섞인 학술지 논문 샘플 읽기를 시험"
+    },
+    {
+      "url": "https://knom.korea.ac.kr/api/review-forms/files/4",
+      "name": "KNOM_Review_논문투고양식.docx",
+      "why": "같은 학회의 논문투고용 워드 양식. 빈 칸과 안내문이 많은 기입용 표가 섞인 워드 문서에서 표 읽기와 검수를 시험"
     }
   ]
 }

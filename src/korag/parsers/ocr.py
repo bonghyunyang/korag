@@ -118,29 +118,178 @@ class RapidOcrEngine:
         return "\n\n".join(layout_lines(items, image.width))
 
 
+# 읽는 순서를 가르는 기준. 상자 높이(h)에 견준 비율과 상자 수다.
+_GAP_X = 0.5  # 단 사이 틈이 글자 높이의 절반 이상이면 다른 단으로 본다
+_GAP_Y = 0.25  # 줄 띠 사이 빈 줄이 글자 높이의 1/4 이상이면 다른 띠로 본다
+_MIN_COLUMN_BOXES = 3  # 한 단이 여러 줄 쌓인 글로 보이려면 상자가 이만큼은 있어야 한다
+_SPAN_WIDTH = 0.5  # 영역 너비의 절반을 넘고
+_SPAN_MEDIAN_WIDTH = 1.8  # 보통 상자보다 1.8배는 넓어야 가로지르는 제목·각주 후보로 본다
+_SPAN_OVERLAP = 0.1  # 후보가 단마다 너비의 10% 넘게 걸치면 그 단을 가로지른 것
+_MAX_LINE_GAP = 0.15  # 한 줄을 잇다가 쪽 너비의 15% 넘게 비면 다른 줄로 본다
+
+
 def layout_lines(items: list[tuple], width: float) -> list[str]:
     """OCR 상자들을 읽는 순서의 줄로 묶는다. items = (위 y, 왼 x, 오른 x, 높이, 글).
 
-    2단 조판이면(양쪽 반에 글이 충분하고 가운데를 가로지르는 글이 적으면) 왼쪽 단을 먼저 읽는다.
+    상자 사이 빈 틈을 따라 영역을 나눠 읽는다.
+    - 왼오른쪽 틈이 있고 양쪽에 글이 여러 줄 쌓였으면 단으로 나눠 단째로 읽는다 (2단·3단 카드·계단 배치)
+    - 전체 너비를 가로지르는 제목·각주는 위아래 띠로 떼어 제자리에 끼운다
+    - 더 나눌 데가 없으면 y로 줄을 묶고 줄 안에서는 x 순서로 잇는다
     """
-    mid = width / 2
-    left = [t for t in items if t[2] < mid * 1.05]
-    right = [t for t in items if t[1] > mid * 0.95]
-    spanning = len(items) - len(left) - len(right)
-    if len(left) >= 3 and len(right) >= 3 and spanning <= len(items) * 0.2:
-        return _sort_lines(left) + _sort_lines(right)
-    return _sort_lines(items)
+    if not items:
+        return []
+    lines: list[str] = []
+    for group in _reading_blocks(list(items)):
+        lines.extend(_sort_lines(group, width))
+    return lines
 
 
-def _sort_lines(items: list[tuple]) -> list[str]:
-    """y로 줄을 묶고 줄 안에서는 x 순서로 잇는다."""
+def _reading_blocks(items: list[tuple]) -> list[list[tuple]]:
+    """읽는 순서대로 나눈 상자 묶음. 더 나눌 수 없을 때까지 단·띠로 나눈다."""
+    if len(items) <= 1:
+        return [items] if items else []
+    h = _median_height(items)
+    gap_x, gap_y = _GAP_X * h, _GAP_Y * h
+    cols = _x_groups(items, gap_x)
+    if cols is not None:
+        return [g for col in cols for g in _reading_blocks(col)]
+    spanning = _split_spanning(items, gap_x)
+    if spanning is not None:
+        return spanning
+    bands = _y_bands(items, gap_y)
+    if len(bands) > 1:
+        # 가장 넓은 빈 줄 하나로만 나눈다. 여러 빈 줄로 한꺼번에 나누면
+        # 제목 아래 여러 단이 줄마다 잘려 단을 찾지 못한다.
+        gaps = [min(t[0] for t in bands[i + 1]) - max(t[0] + t[3] for t in bands[i])
+                for i in range(len(bands) - 1)]
+        k = max(range(len(gaps)), key=lambda i: gaps[i])
+        top = [t for band in bands[:k + 1] for t in band]
+        bottom = [t for band in bands[k + 1:] for t in band]
+        return _reading_blocks(top) + _reading_blocks(bottom)
+    return [items]
+
+
+def _median_height(items: list[tuple]) -> float:
+    hs = sorted(max(1.0, t[3]) for t in items)
+    return hs[len(hs) // 2]
+
+
+def _x_groups(items: list[tuple], gap_x: float) -> list[list[tuple]] | None:
+    """x 틈으로 나눈 단 목록. 단이 둘 이상이고 저마다 글이 3개 이상 쌓였을 때만 단으로 본다.
+
+    짧게 튀어나온 표시(예: 카드 모서리의 "+1점")는 가까운 단에 붙인다.
+    """
+    ordered = sorted(items, key=lambda t: (t[1], t[2]))
+    runs: list[list[tuple]] = [[ordered[0]]]
+    edge = ordered[0][2]
+    for it in ordered[1:]:
+        if it[1] - edge >= gap_x:
+            runs.append([it])
+        else:
+            runs[-1].append(it)
+        edge = max(edge, it[2])
+    big = [run for run in runs if len(run) >= _MIN_COLUMN_BOXES]
+    if len(big) < 2:
+        return None
+    bounds = [(min(t[1] for t in r), max(t[2] for t in r)) for r in big]
+    for run in runs:
+        if len(run) >= _MIN_COLUMN_BOXES:
+            continue
+        a, b = min(t[1] for t in run), max(t[2] for t in run)
+        dist = [max(0.0, max(a, x) - min(b, y)) for x, y in bounds]
+        big[dist.index(min(dist))].extend(run)
+    return big
+
+
+def _y_bands(items: list[tuple], gap_y: float) -> list[list[tuple]]:
+    """y로 겹치는 상자를 한 띠로 묶는다. 띠 사이 간격이 gap_y 이상이면 다른 띠."""
+    ordered = sorted(items, key=lambda t: (t[0], t[1]))
+    bands: list[list[tuple]] = [[ordered[0]]]
+    bottom = ordered[0][0] + ordered[0][3]
+    for it in ordered[1:]:
+        if it[0] - bottom >= gap_y:
+            bands.append([it])
+        else:
+            bands[-1].append(it)
+        bottom = max(bottom, it[0] + it[3])
+    return bands
+
+
+def _split_spanning(items: list[tuple], gap_x: float) -> list[list[tuple]] | None:
+    """여러 단을 가로지르는 상자(전체 너비 제목·각주)를 떼어 제자리에 끼운 순서를 돌려준다.
+
+    단일 수 없으면 None. 가로지르는 상자를 뺀 나머지가 단이 아니면(긴 한 줄이 단 틈을 막은 경우)
+    가로지름으로 치지 않는다.
+    """
+    span = max(t[2] for t in items) - min(t[1] for t in items)
+    if span <= 0:
+        return None
+    widths = sorted(t[2] - t[1] for t in items)
+    wide_min = max(_SPAN_WIDTH * span, _SPAN_MEDIAN_WIDTH * widths[len(widths) // 2])
+    wide = [i for i, t in enumerate(items) if t[2] - t[1] >= wide_min]
+    if not wide:
+        return None
+    wide_set = set(wide)
+    core = [t for i, t in enumerate(items) if i not in wide_set]
+    core_cols = _x_groups(core, gap_x)
+    if core_cols is None:
+        return None
+    bounds = [(min(t[1] for t in c), max(t[2] for t in c)) for c in core_cols]
+    spanning_idx = set()
+    for i in wide:
+        t = items[i]
+        w = max(1.0, t[2] - t[1])
+        hit = sum(1 for a, b in bounds if min(t[2], b) - max(t[1], a) >= _SPAN_OVERLAP * w)
+        if hit >= 2:
+            spanning_idx.add(i)
+    if not spanning_idx:
+        return None
+    rest = [t for i, t in enumerate(items) if i not in spanning_idx]
+    if not rest or _x_groups(rest, gap_x) is None:
+        return None
+    # 가로지르는 상자끼리 y로 겹치면 한 띠로 묶는다 (예: 두 줄 제목)
+    bands: list[list[tuple]] = []
+    for t in sorted((items[i] for i in spanning_idx), key=lambda t: (t[0], t[1])):
+        if bands and t[0] < max(x[0] + x[3] for x in bands[-1]):
+            bands[-1].append(t)
+        else:
+            bands.append([t])
+    out: list[list[tuple]] = []
+    remaining = rest
+    for band in bands:
+        mid = (min(t[0] for t in band) + max(t[0] + t[3] for t in band)) / 2
+        before = [t for t in remaining if t[0] + t[3] / 2 < mid]
+        remaining = [t for t in remaining if t[0] + t[3] / 2 >= mid]
+        out.extend(_reading_blocks(before))
+        out.extend(_reading_blocks(band))
+    out.extend(_reading_blocks(remaining))
+    return out
+
+
+def _sort_lines(items: list[tuple], width: float | None = None) -> list[str]:
+    """y로 줄을 묶고 줄 안에서는 x 순서로 잇는다. 한 줄 가운데가 크게 비면 다른 줄로 본다."""
+    limit = (width or 0.0) * _MAX_LINE_GAP
     lines: list[list[tuple]] = []
     for it in sorted(items, key=lambda t: (t[0], t[1])):
-        if lines and abs(lines[-1][0][0] - it[0]) < max(it[3], lines[-1][0][3]) * 0.6:
+        if lines and _same_line(lines[-1], it, limit):
             lines[-1].append(it)
         else:
             lines.append([it])
     return [" ".join(t[4] for t in sorted(line, key=lambda t: t[1])) for line in lines]
+
+
+def _same_line(line: list[tuple], it: tuple, limit: float) -> bool:
+    """줄에 붙일 상자인가: 윗선이 거의 같고, 줄의 끝과 쪽 너비 limit 이상 떨어져 있지 않은가."""
+    first = line[0]
+    if abs(first[0] - it[0]) >= max(it[3], first[3]) * 0.6:
+        return False
+    if limit:
+        lo = min(t[1] for t in line)
+        hi = max(t[2] for t in line)
+        gap = it[1] - hi if it[1] >= hi else (lo - it[2] if it[2] <= lo else 0.0)
+        if gap > limit:
+            return False
+    return True
 
 
 # ── 등록부 ─────────────────────────────────────────────────────

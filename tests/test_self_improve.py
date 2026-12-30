@@ -427,3 +427,10 @@ def test_gemini_retry_is_bounded(gemini):
     with pytest.raises(gemini_vision.urllib.error.HTTPError):
         gemini_vision.gemini_vision(b"p", "q")
     assert len(queue) == 1 and not waits  # 권한 오류는 다시 하지 않는다
+
+
+def test_large_pptx_size_limit():
+    """30MB 상한 때 빠지던 40~49MB 파워포인트를 받는다 — 상한은 60MB로 두고 시간은 PER_DOC_TIMEOUT이 끊는다."""
+    assert 50 * 2**20 <= discover.MAX_BYTES <= 100 * 2**20
+    assert not discover.over_size_limit(49 * 2**20)
+    assert discover.over_size_limit(discover.MAX_BYTES + 1)
