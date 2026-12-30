@@ -72,6 +72,29 @@ class PptxParser:
         return ParsedDoc(source=str(path), engine=self.name, blocks=blocks)
 
 
+def _pptx_table_grid(table) -> list[list[str]]:
+    """파워포인트 표를 글자 격자로. 병합 칸이 덮는 자리에는 병합 셀의 값을 채운다.
+
+    python-pptx는 병합에 덮인 칸의 text를 빈 문자열로 내놓는다. 그대로 쓰면 병합이 많은 표가
+    빈 칸 60%를 넘는 것으로 검수(table_sparse)에 걸렸다 — 실문서(국민권익위 청탁금지법
+    설명회 pptx)의 4x33 표는 병합 69곳 때문에 62%가 빈 칸로 잡혔다.
+    """
+    rows, cols = len(table.rows), len(table.columns)
+    grid = [["" for _ in range(cols)] for _ in range(rows)]
+    for r in range(rows):
+        for c in range(cols):
+            cell = table.cell(r, c)
+            if cell.is_spanned:
+                continue  # 병합의 첫 칸이 값을 채운다
+            height = cell.span_height if cell.is_merge_origin else 1
+            width = cell.span_width if cell.is_merge_origin else 1
+            for dr in range(height):
+                for dc in range(width):
+                    if r + dr < rows and c + dc < cols:
+                        grid[r + dr][c + dc] = cell.text
+    return grid
+
+
 def _slides(path: str, pages: set[int] | None = None) -> tuple[dict[int, list[tuple]], int]:
     """({쪽 → [(블록, 그림 도형, 그림이 장에서 차지하는 넓이 비율)]}, 전체 장 수). 그림이 아니면 (블록, None, 0)."""
     from pptx import Presentation
@@ -92,8 +115,7 @@ def _slides(path: str, pages: set[int] | None = None) -> tuple[dict[int, list[tu
                 ratio = (shape.width or 0) * (shape.height or 0) / inner[0] if inner and inner[0] else 1.0
                 items += walk(shape.shapes, page, title_id, zoom * ratio)
             elif getattr(shape, "has_table", False) and shape.has_table:
-                grid = [[c.text for c in row.cells] for row in shape.table.rows]
-                items.append((Block("table", grid_to_markdown(grid), page), None, 0))
+                items.append((Block("table", grid_to_markdown(_pptx_table_grid(shape.table)), page), None, 0))
             elif isinstance(shape, (Picture, PlaceholderPicture)):  # 개체 틀에 넣은 그림은 shape_type이 PICTURE가 아니다
                 block = Block("image", (shape.name or "").strip(), page, meta={"placeholder": True})
                 items.append((block, shape, (shape.width or 0) * (shape.height or 0) * zoom / slide_area))

@@ -227,3 +227,77 @@ def test_hybrid_search_korean():
     index = HybridIndex(chunk(doc, min_chars=0))
     top, _ = index.search("휴가는 며칠 생기나요?", k=1)[0]
     assert "연차" in top.text
+
+
+# ---------- table_sparse: 병합 칸 때문인 거짓 양성 ----------
+
+def test_hwp_merged_cells_fill_covered_slots(monkeypatch):
+    """syhwp의 grid()는 병합에 덮인 자리를 빈 칸으로 둔다 — 병합 많은 통계표가 '빈 표'로 검수에 걸렸다."""
+    class Cell:
+        def __init__(self, row, col, text, row_span=1, col_span=1):
+            self.row, self.col, self.text = row, col, text
+            self.row_span, self.col_span = row_span, col_span
+
+    class Table:
+        n_rows, n_cols = 3, 3
+
+        def __init__(self):
+            self.cells = [Cell(0, 0, ""), Cell(0, 1, "일 러 두 기", row_span=2, col_span=1), Cell(0, 2, ""),
+                          Cell(1, 0, ""), Cell(1, 2, ""), Cell(2, 0, "□ 신혼부부통계는 행정자료를 연계하여 작성함", col_span=3)]
+
+        def grid(self):  # syhwp grid()와 같은 옛 모양: 병합에 덮인 자리는 빈 문자열
+            g = [["" for _ in range(3)] for _ in range(3)]
+            for c in self.cells:
+                g[c.row][c.col] = c.text
+            return g
+
+    fake = types.SimpleNamespace(open=lambda path: types.SimpleNamespace(blocks=[Table()], format="hwp"))
+    monkeypatch.setitem(sys.modules, "syhwp", fake)
+    old = Table().grid()
+    assert sum(1 for row in old for c in row if not c) / 9 > 0.6  # 재현 조건: 옛 grid()는 78% 빈 칸
+
+    doc = SyhwpParser().parse("보도자료.hwp")
+    rows = table_rows(doc.blocks[0].text)
+    assert rows == [["", "일 러 두 기", ""], ["", "일 러 두 기", ""],
+                    ["□ 신혼부부통계는 행정자료를 연계하여 작성함"] * 3]
+    assert "table_sparse" not in {i.code for i in check_blocks(doc.blocks)}
+
+
+def test_pptx_merged_cells_fill_covered_slots(tmp_path):
+    """python-pptx는 병합에 덮인 칸의 글자를 ''로 준다 — 국민권익위 설명회 pptx 표가 빈 표로 걸렸다."""
+    pptx = pytest.importorskip("pptx")
+    prs = pptx.Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    tbl = slide.shapes.add_table(4, 5, 0, 0, 5000000, 2000000).table
+    tbl.cell(0, 0).text = "징계결과 (단위 : 명)"
+    tbl.cell(0, 0).merge(tbl.cell(0, 3))
+    tbl.cell(0, 4).text = "비고"
+    tbl.cell(0, 4).merge(tbl.cell(2, 4))
+    tbl.cell(1, 0).text = "징계현황"
+    tbl.cell(1, 0).merge(tbl.cell(1, 2))
+    tbl.cell(1, 3).text = "징계부가금"
+    tbl.cell(1, 3).merge(tbl.cell(2, 3))
+    for c, t in enumerate(["청탁", "금품", "강의"]):
+        tbl.cell(2, c).text = t
+    path = tmp_path / "설명회.pptx"
+    prs.save(path)
+
+    old = [[c.text for c in row.cells] for row in pptx.Presentation(path).slides[0].shapes[0].table.rows]
+    assert sum(1 for r in old for c in r if not c.strip()) / 20 > 0.6  # 재현 조건: 옛 표는 65% 빈 칸
+
+
+    doc = PptxParser().parse(str(path))
+    rows = table_rows(doc.blocks[0].text)
+    assert rows[0] == ["징계결과 (단위 : 명)"] * 4 + ["비고"]
+    assert rows[1] == ["징계현황"] * 3 + ["징계부가금", "비고"]
+    assert rows[2] == ["청탁", "금품", "강의", "징계부가금", "비고"]
+    assert "table_sparse" not in {i.code for i in check_blocks(doc.blocks)}
+
+
+def test_table_sparse_still_catches_truly_empty_table():
+    """진짜로 빈 칸이 많은 표(추출이 망가진 경우)는 계속 경고한다 — 병합 칸 고친다고 규칙을 없애지 않는다."""
+    broken = "| 구분 | 금액 | 비고 |\n|---|---|---|\n| 매출 |  |  |\n|  |  |  |\n|  |  |  |\n|  |  |  |"
+    issues = check_blocks([Block("table", broken)])
+    assert [(i.code, i.severe) for i in issues] == [("table_sparse", False)]
+    report = inspect(ParsedDoc("x.docx", "docx", [Block("table", broken)]))
+    assert report.ok and report.score < 1.0
