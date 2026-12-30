@@ -4,12 +4,21 @@ name: real documents weekly
 # 파싱 → 검수 → 청킹 → 검색 recall을 다시 잰다.
 # 문서 파일은 저장소에 없다(저작권). URL 목록만 tests/realdocs/manifest.json에 있다.
 # 기준: 로컬 전용(비전 없음) recall@5 24/26 = 92.3% → 게이트 90%.
-# 그래서 여기서는 --no-vision으로 돌고 [ocr]도 깔지 않는다. OCR·비전 포함 검증은 self-improve.yml의 검증 3이 한다.
+# 그래서 주간·push 실행은 --no-vision으로 돌고 [ocr]도 깔지 않는다(기준선).
+# OCR·비전 포함 검증은 self-improve.yml의 검증 3이 하고, 여기서는 Actions 탭 수동 실행(workflow_dispatch)에서
+# with_ocr_vision을 체크했을 때만 bench-ocr-vision 잡이 같은 게이트를 다시 잰다.
+#   Java 21 + opendataloader + korag[ocr](로컬 한국어 OCR) + Gemini 비전(GOOGLE_API_KEY 시크릿, 없으면 OCR만)
+#   (workflow_dispatch 입력은 이 파일이 기본 브랜치 main에 머지된 뒤에만 실행 화면에 보인다)
 
 on:
   schedule:
     - cron: "0 0 * * 1"   # 매주 월요일 09:00 KST
   workflow_dispatch:
+    inputs:
+      with_ocr_vision:
+        description: "OCR·비전 포함 실문서 검증도 실행 (체크 안 하면 주간과 같은 로컬 기준선만)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -19,6 +28,8 @@ on:
 
 jobs:
   bench:
+    # 수동 실행에서 OCR·비전 포함 검증을 골랐으면 그쪽 잡만 돈다 (같은 문서를 두 번 처리하지 않게)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.with_ocr_vision != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -62,4 +73,59 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: realdocs-summary
+          path: realdocs_cache/_results/summary.json
+
+  # 수동 실행에서 with_ocr_vision을 체크했을 때만: 위 bench와 같은 실문서·같은 게이트를
+  # Java 21 + opendataloader + korag[ocr] + Gemini 비전(GOOGLE_API_KEY)으로 잰다. 모두 ubuntu-latest에서 돈다.
+  bench-ocr-vision:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.with_ocr_vision == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install -e ".[all,ocr]" pymupdf4llm
+
+      - name: 실문서 다운로드 (URL 썩음도 여기서 드러난다)
+        run: python tests/realdocs/download.py
+
+      - name: 시크릿 확인 — GOOGLE_API_KEY가 있으면 Gemini 비전까지, 없으면 OCR만
+        id: vision
+        run: |
+          if [ -n "$GOOGLE_API_KEY" ]; then
+            echo "flag=" >> "$GITHUB_OUTPUT"
+            echo "GOOGLE_API_KEY 시크릿 있음 → OCR + Gemini 비전으로 돈다"
+          else
+            echo "flag=--no-vision" >> "$GITHUB_OUTPUT"
+            echo "::warning::저장소 시크릿 GOOGLE_API_KEY가 없어 Gemini 비전 없이 로컬 OCR만으로 돈다"
+          fi
+
+      - name: 전체 ingest (OCR + Gemini 비전 — 키가 없으면 OCR만)
+        run: python tests/realdocs/run_ingest.py ${{ steps.vision.outputs.flag }}
+
+      - name: 게이트 1 — 파싱 예외 0건
+        run: >
+          python -c "import json;
+          rows = json.load(open('realdocs_cache/_results/summary.json', encoding='utf-8'));
+          errs = [r['id'] for r in rows if 'error' in r];
+          print('예외:', errs or '없음');
+          raise SystemExit(1 if errs else 0)"
+
+      - name: 게이트 2 — 검색 recall@5 ≥ 90%, 질문 ≥ 20개
+        run: python tests/realdocs/bench_qa.py --min-recall5 0.90 --min-cases 20
+
+      - name: 결과 요약 보존 (통계만 — 추출 본문은 올리지 않는다)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realdocs-ocr-vision-summary
           path: realdocs_cache/_results/summary.json
