@@ -166,6 +166,27 @@ def test_run_ingest_no_describe_images_flag(tmp_path, monkeypatch):
     assert row.get("vision") == "gemini" and "describe_images" not in row
 
 
+def test_bench_qa_drops_docs_without_chunks(tmp_path, monkeypatch):
+    """조각이 0개인 문서(OCR·비전 없이 못 읽은 스캔본)는 코퍼스와 질문에서 뺀다."""
+    import bench_qa
+
+    here, results = tmp_path / "here", tmp_path / "results"
+    here.mkdir()
+    results.mkdir()
+    (here / "manifest.json").write_text(json.dumps({"docs": [
+        {"id": "a", "domain": "d", "file": "가.pdf"},
+        {"id": "b", "domain": "d", "file": "나.pdf"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    row = {"text": "본문", "meta": {"pages": [1], "kind": "text"}}
+    (results / "a.chunks.jsonl").write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    (results / "b.chunks.jsonl").write_text("", encoding="utf-8")  # 조각 0개 (못 읽은 문서)
+    monkeypatch.setattr(bench_qa, "HERE", here)
+    monkeypatch.setattr(bench_qa, "RESULTS", results)
+    chunks, have, empty = bench_qa.load_chunks()
+    assert [c.text for c in chunks] == ["본문"]
+    assert list(have) == ["가.pdf"] and empty == ["나.pdf"]
+
+
 def test_write_reports_keeps_env_limit_out_of_findings(tmp_path, monkeypatch):
     monkeypatch.setattr(discover, "OUT", tmp_path)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
