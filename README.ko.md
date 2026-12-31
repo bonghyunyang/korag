@@ -28,10 +28,13 @@ AI에 들어가기 전에 "제대로 읽혔는가"를 쪽마다 검수하고, �
 ## 설치와 사용
 
 ```bash
-pip install "korag[all]"   # 필요한 것만: pdf, hwp, office, ko
+pip install "korag[all]"   # PDF(OpenDataLoader + pypdfium2)·HWP·Office·한국어 형태소 — AGPL 없음
 pip install "korag[ocr]"   # 선택: 스캔 쪽을 읽는 무료 로컬 한국어 OCR (torch 없음)
+pip install "korag[pymupdf]"  # 선택: PyMuPDF4LLM (유일한 AGPL-3.0, all에는 안 들어감)
 korag doctor               # 엔진·OCR 준비 상태 확인 (PDF 기본 엔진은 자바 11+ 필요)
 ```
+
+`korag[all]`의 의존성은 Apache-2.0 / MIT / BSD라 상업 제품에도 쓸 수 있고, AGPL-3.0인 PyMuPDF4LLM은 `korag[pymupdf]`로 따로 설치할 때만 들어옵니다.
 
 ```python
 from korag import ingest
@@ -44,6 +47,8 @@ for chunk in result.chunks: ...          # RAG에 넣을 조각
 result = ingest("스캔공문.pdf", vision=chat_model)                      # 떨어진 쪽만 재독
 result = ingest("보고서.pdf", vision=chat_model, describe_images=True)  # 차트 속 숫자까지
 ```
+
+`describe_images`는 글 검수는 통과했지만 그림이 있는 쪽에만 비전 설명을 붙이고, 고치기 단계에서 비전이 이미 다시 읽은 쪽은 두 번 부르지 않습니다. 실문서 OCR·비전 검증에서는 기본으로 켭니다.
 
 ### 모델 없이 스캔 쪽 읽기: 로컬 OCR (`korag[ocr]`)
 
@@ -58,6 +63,7 @@ result = ingest("보도자료.pdf", ocr=False)       # 끄기
   경고는 남고, `vision=`을 주면 비전이 맡습니다.
 - 실문서로 확인한 것은 **그림만 있는 쪽**입니다(아래 표). 깨진 글자 쪽 복구는 만든 PDF로 테스트했고, 실문서로는 아직 확인하지 못했습니다.
 - 로그에 어떤 OCR이 몇 쪽을 고쳤는지 남습니다: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`
+- OCR 상자는 상자 사이 틈으로 쪽을 나눠 읽습니다 — 2~3단 카드·계단 배치와 여러 단을 가로지르는 제목·각주를 제자리에 둡니다. 행정안전부 실제 PPTX의 RapidOCR 상자 좌표로 회귀 테스트 12개(`tests/test_ocr_layout.py`)
 - OCR 패키지가 없으면 예전과 똑같이 `scan_page` 경고만 남습니다.
 - 한국어 인식 모델(약 13MB)은 처음 읽을 때 rapidocr가 내려받습니다. 폐쇄망에 들고 가기 전에 인터넷 되는 곳에서 한 번 돌려 두세요.
 
@@ -94,21 +100,35 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 
 ## 실측 숫자 (2026-12)
 
-실제 공공·기업 문서 21개(PDF 8 + HWP계열 13), allganize 실질문 26개:
+2026-12-11 수동 검증 — 실제 공공·기업 문서 21개(PDF 8 + HWP계열 13), allganize 실질문 26개:
 
 | 측정 | 수치 |
 |---|---|
 | 문구 재현율 / 표 같은 행 정확도 | 100% / 100% |
-| 검색 정답 쪽 recall@5 | **100%** (비전+그림설명+임베딩) / 92.3% (로컬만) |
+| 검색 정답 쪽 recall@5 | **100%** (비전+그림설명+임베딩 하이브리드) / 96.2% (비전) / 92.3% (로컬만) |
 | HWP5·HWPX·HWPML 파싱 | 13/13 |
 | 검수 오탐 | 0건 |
 
-질문 26개는 적은 표본 맞습니다 — 공개 QA셋(allganize)과 보유 문서의 교집합 전부이고,
+2026-12-31 CI 고정 코퍼스 최신 실행:
+
+| 실행 | 코퍼스 | recall@1 | recall@3 | recall@5 |
+|---|---|---|---|---|
+| 주간 기준선, 로컬 전용 — run 52891818250 | 문서 6개 / 조각 168개, 질문 25개 | 22/25 (88.0%) | 24/25 (96.0%) | 24/25 (96.0%) |
+| 수동 `with_ocr_vision`, OCR+Gemini 비전+그림 설명 — run 52784403707 | 문서 8개 / 조각 250개, 질문 32개 | 27/32 (84.4%) | 30/32 (93.8%) | 31/32 (96.9%) |
+| PR #7 브랜치 수동 실행, 로컬 전용 — run 52794361291 | 문서 8개 / 조각 266개, 질문 36개 | 30/36 (83.3%) | 35/36 (97.2%) | 35/36 (97.2%) |
+
+- 파싱 예외는 세 실행 모두 0건. OCR·비전 실행은 문서 8개 모두 검수 점수 1.00 통과, 놓친 질문 1개는 MezzoMedia p.11 차트.
+- OCR·비전이 없으면 그림만 있는 PDF 2개(`Kafm015-11-15.pdf`, `kr-im-new-luxury-business-trends-20220520.pdf`)는 조각이 0개라 질문에서 뺍니다(검색 miss로 세지 않음). 주간 기준선은 manifest URL 11개 중 8개만 받아졌습니다(2곳은 GitHub 러너에 차단 페이지, 1개는 배포 종료 — `tests/realdocs/manifest.json` note). PR #7 실행은 10개를 받아 질문 수가 달라집니다.
+- 선택 단계인 Gemini 임베딩 하이브리드는 `continue-on-error`이고, run 52891818250에서는 HTTP 429로 멈춰 위 수치는 BM25만입니다.
+
+질문은 최신 실행 기준 25~36개로 적은 표본 맞습니다 — 공개 QA셋(allganize)과 실제로 받아지는 문서의 교집합이고,
 재현 하네스와 문서 URL 목록이 `tests/realdocs/`에 있어 누구나 같은 숫자를 다시 낼 수
 있습니다. 평가 확대가 로드맵 1번입니다.
 
 그리고 일회성 측정이 아닙니다 — **CI가 매주 문서를 새로 내려받아 다시 재고**
-(`realdocs.yml`), 파싱 예외·코퍼스 축소·recall@5 90% 미달이면 배지가 빨간불이 켜집니다.
+(`realdocs.yml`), 파싱 예외·질문 20개 미만·로컬 전용 recall@5 90% 미달이면 배지가 빨간불이 켜집니다.
+예약 실행은 로컬 전용 기준선이고, Actions 수동 실행에서 `with_ocr_vision`을 체크하면 같은 코퍼스·게이트를
+Java 21 + OpenDataLoader + `korag[ocr]` + Gemini 비전(`vision=`, `describe_images=True`; `GOOGLE_API_KEY`가 없으면 OCR만)으로 다시 잽니다.
 
 여기에 더해 **매일 자가개선 루프**(`self-improve.yml`)가 처음 보는 문서를 새로 골라 처리합니다
 (정책브리핑·통계청 보도자료의 PDF·HWP·HWPX·XLSX·XLS + `tests/realdocs/sources.json`).
@@ -118,7 +138,7 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 루프 러너는 로컬 한국어 OCR(`korag[ocr]`, `ocr="auto"`)과 Gemini 비전(`vision=`, 저장소 시크릿 `GOOGLE_API_KEY`가 있을 때)을
 켜고 처리·검증합니다. OCR이 검수에 걸린 쪽을 먼저 읽고 남은 쪽만 비전이 읽으며, 루프 안의 고정 실문서 게이트도 같은 방식으로 돕니다.
 고칠 거리마다 `ocr`·`vision`·그래프 `log`가 남아서, OCR·비전을 켜고도 남은 `scan_page`는 고칠 거리로 다룹니다
-(로그에 비전 API 오류가 찍혔으면 코드를 고치지 않고 일시 오류로 보고). 주간 고정 코퍼스 측정은 기준선으로 로컬 전용(`--no-vision`) 그대로입니다.
+(로그에 비전 API 오류가 찍혔으면 코드를 고치지 않고 일시 오류로 보고). 주간 고정 코퍼스 측정은 기준선으로 로컬 전용(`--no-vision`) 그대로이고, OCR·비전 경로는 위 수동 `with_ocr_vision` 잡이 잽니다.
 
 **날짜별 실행 기록**(처리 문서 수·상태·문제·고친 것·새 출처·테스트 수)은 이 README에 매번 적지 않고 자동으로 만들어지는
 한 페이지에 쌓입니다: **[docs/self-improve-log.md](https://github.com/bonghyunyang/korag/blob/main/docs/self-improve-log.md)**
@@ -132,9 +152,10 @@ LangChain에서는 `KoragLoader("문서.hwpx").load()`로 바로.
 ## 한계 (정직하게)
 
 - 검수는 규칙 기반 — 아는 실패 유형만 잡음. 쓰면서 규칙이 늘어나는 구조
-- HWP 병합 셀은 칸이 밀릴 수 있음 (병합셀 1,343개 문서에서 95.3% 실측)
+- HWP·PPTX 병합 셀은 병합이 덮은 칸마다 값을 채워 넣습니다(엑셀과 같은 규칙, 마크다운 표에는 칸 병합이 없으므로). 덕분에 병합이 많은 표의 `table_sparse` 거짓 경고는 사라졌지만 진짜 병합 표가 아니라 채운 격자입니다 (병합셀 1,343개 문서 교차 커버리지 95.3% 실측)
 - 스캔 쪽은 로컬 OCR(`korag[ocr]`)로 읽히지만 작은 모바일 모델이라 한계가 있음 — 저화질 2단 스캔은 검색에 쓸 만큼
-  안 나왔고(이전 실측), 인포그래픽은 읽는 순서가 거칠고 색 바탕의 흰 제목을 놓치기도 함. OCR 결과가 검수를 통과하면
+  안 나왔고(이전 실측), 복잡한 인포그래픽은 읽는 순서가 거칠고 색 바탕의 흰 제목을 놓치기도 함. 다단·카드·계단 배치는
+  상자 틈으로 단을 나눠 읽도록 고쳤고(실제 PPTX OCR 상자로 테스트), OCR 결과가 검수를 통과하면
   비전으로 넘어가지 않으므로, 이런 문서는 `vision=모델, ocr=False`
 - HWP·DOCX·엑셀 안의 그림 내용은 안 읽음. OCR·비전은 PDF와, 글 없이 그림만 있는 PPTX 슬라이드에만 씀
 - law.go.kr은 HWPX 저장보다 **.hwp 저장이 더 완전** (부칙·별표 — 원본 차이)
