@@ -20,20 +20,28 @@ RESULTS = CACHE / "_results"
 
 
 def load_chunks():
+    """조각 파일이 있는 문서를 모은다.
+
+    조각이 0개인 문서(OCR·비전이 없는 환경에서 스캔본을 못 읽은 문서)는 코퍼스에서 빼고
+    empty로 따로 돌려준다. 검색에 없는 문서의 질문을 검색 miss로 세면 환경 한계를 검색 품질로
+    재는 꼴이 된다(예: OCR 없는 주간 잡에서 kafm·kpmg).
+    """
     manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
     name_by_id = {d["id"]: d["file"] for d in manifest["docs"]}
-    chunks, have = [], {}
+    chunks, have, empty = [], {}, []
     for cid, fname in name_by_id.items():
         f = RESULTS / f"{cid}.chunks.jsonl"
         if not f.exists():
             continue
+        rows = [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if not rows:
+            empty.append(fname)
+            continue
         have[fname] = cid
-        for line in f.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                row = json.loads(line)
-                row["meta"]["file_name"] = fname
-                chunks.append(Chunk(row["text"], row["meta"]))
-    return chunks, have
+        for row in rows:
+            row["meta"]["file_name"] = fname
+            chunks.append(Chunk(row["text"], row["meta"]))
+    return chunks, have, empty
 
 
 def _opt(argv, name, default=None, cast=float):
@@ -43,7 +51,7 @@ def _opt(argv, name, default=None, cast=float):
 def main() -> None:
     import sys
 
-    chunks, have = load_chunks()
+    chunks, have, empty = load_chunks()
     qa_file = CACHE / "_qa.csv"
     if not qa_file.exists():
         import urllib.request
@@ -56,6 +64,8 @@ def main() -> None:
     qa = list(csv.DictReader(io.StringIO(qa_file.read_text(encoding="utf-8-sig"))))
     cases = [r for r in qa if r["target_file_name"] in have]
     print(f"코퍼스: 문서 {len(have)}개, 조각 {len(chunks)}개 / 질문 {len(cases)}개 (전체 300 중)")
+    if empty:
+        print(f"조각 0개라 뺀 문서 {len(empty)}개 (이 환경에서 못 읽음 — 질문에서도 뺀다): {', '.join(empty)}")
 
     embed = None
     if "--embed" in sys.argv:  # Gemini 임베딩을 섞은 하이브리드

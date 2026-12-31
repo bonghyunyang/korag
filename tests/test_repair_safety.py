@@ -133,6 +133,36 @@ def test_describe_images_keeps_descriptions_before_failure(tmp_path):
     assert any(line.startswith("그림 설명 중단 (RuntimeError") and "2쪽부터" in line for line in res.log), res.log
 
 
+def test_describe_skips_pages_vision_already_repaired(tmp_path):
+    """고치기 단계에서 비전이 통째로 읽은 쪽은 그림 설명(describe)이 또 부르지 않는다."""
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50))
+    pix.clear_with(200)
+    doc = pymupdf.open()
+    p1 = doc.new_page()
+    p1.insert_text((72, 72), GOOD, fontname="korea", fontsize=9)
+    p1.insert_image(pymupdf.Rect(72, 200, 200, 300), pixmap=pix)  # 글 + 차트
+    p2 = doc.new_page()
+    p2.insert_image(p2.rect, pixmap=pix)                            # 그림만 (스캔 쪽)
+    path = tmp_path / "혼합.pdf"
+    doc.save(path)
+
+    calls = []
+
+    def vision(png, prompt=None):
+        calls.append(prompt)
+        if "인포그래픽만" in (prompt or ""):  # 그림 설명(describe) 호출
+            return "차트: 매출 1,200억원 (1위)"
+        return GOOD + " " + GOOD  # 쪽 전체를 읽는 고치기 호출
+
+    res = ingest(path, vision=vision, ocr=False, describe_images=True,
+                 engines=[get("pymupdf"), VisionParser(vision)])
+    assert res.report.ok, res.report.summary()
+    assert len(calls) == 2  # 2쪽 고치기 1번 + 1쪽 그림 설명 1번 (2쪽은 다시 부르지 않는다)
+    described = [b.page for b in res.doc.blocks if b.kind == "image" and "매출 1,200억원" in b.text]
+    assert described == [1]
+    assert any(line.startswith("그림 설명 추가: [1]쪽") for line in res.log), res.log
+
+
 # ---------- 잘린 답 ----------
 
 @pytest.mark.parametrize("meta, ok", [

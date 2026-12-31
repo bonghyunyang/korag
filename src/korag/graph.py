@@ -43,6 +43,7 @@ class IngestState(TypedDict, total=False):
     doc: ParsedDoc
     report: QualityReport
     chunks: list[Chunk]
+    vision_pages: list[int]  # 고치기 단계에서 비전이 이미 통째로 읽은 쪽 (그림 설명에서 또 부르지 않는다)
     log: Annotated[list[str], operator.add]
 
 
@@ -136,11 +137,18 @@ def build_ingest_graph(
             if not bad:
                 return {"queue": queue, "log": [f"{parser.name}: 맡을 쪽 없음 (그림으로 다시 읽어 고칠 문제가 아니다)"]}
         try:
+            def _also_done(out: dict, pages: set[int]) -> dict:
+                """비전이 다시 읽은 쪽을 기록한다 → 그림 설명(describe)이 같은 쪽을 또 비전에 넘기지 않게."""
+                if isinstance(parser, VisionParser) and pages:
+                    out["vision_pages"] = sorted(set(state.get("vision_pages") or []) | pages)
+                return out
+
             if None in bad:  # 쪽 개념이 없는 문서는 통째로 다시 읽는다
                 cand = parser.parse(state["path"])
                 cand_report = inspect(cand, min_coverage=min_coverage, **facts)
                 if cand_report.score > report.score:
-                    return {"doc": cand, "queue": queue, "log": [f"{parser.name}: 문서 전체를 다시 읽어 교체"]}
+                    pages = {b.page for b in cand.blocks if b.page is not None}
+                    return _also_done({"doc": cand, "queue": queue, "log": [f"{parser.name}: 문서 전체를 다시 읽어 교체"]}, pages)
                 return {"queue": queue, "log": [f"{parser.name}: 다시 읽었지만 나아지지 않아 유지"]}
             pages = {p for p in bad if p is not None}
             cand = parser.parse(state["path"], pages=pages)
@@ -165,13 +173,14 @@ def build_ingest_graph(
             log = [msg] + [f"{parser.name}: {e}" for e in cand.meta.get("page_errors", [])]
             if isinstance(parser, OcrParser):
                 log.append(f"OCR({parser.engine.name}): {len(pages)}쪽 읽어 {len(fixed | improved)}쪽 고침")
-            return {"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": log}
+            return _also_done({"doc": doc.replace_pages(cand, fixed | improved), "queue": queue, "log": log}, fixed | improved)
         except Exception as e:
             return {"queue": queue, "log": [f"{parser.name}: 실패 ({type(e).__name__}: {e})"]}
 
     IMAGE_PROMPT = (
         "이 문서 쪽에 있는 차트·그래프·도표·인포그래픽만 설명해 주세요.\n"
-        "- 각 그림마다: 무엇을 보여 주는지 한 문장 + 그림 안의 항목·숫자·순위를 빠짐없이 적습니다.\n"
+        "- 각 그림마다: 제목(문항이면 'Q. …'까지)과 무엇을 조사·비교한 것인지(대상과 지표: 예: 이용률·비율·순위·금액)를 한 문장으로 적습니다.\n"
+        "- 그림 안의 항목 이름·수치·단위·순위를 빠짐없이 적고, 표는 마크다운 표로 옮깁니다. 합쳐진 칸은 값을 칸마다 채웁니다.\n"
         "- 본문 텍스트는 옮기지 않습니다. 로고·장식은 무시합니다.\n"
         "- 설명할 그림이 없으면 '없음' 한 단어만 출력합니다."
     )
@@ -185,7 +194,10 @@ def build_ingest_graph(
         vp = VisionParser(vision, prompt=IMAGE_PROMPT)
         blocks = list(doc.blocks)
         added, stopped = [], []
+        already = set(state.get("vision_pages") or [])  # 고치기 단계에서 비전이 이미 읽은 쪽
         for p in sorted(image_pages):
+            if p in already:
+                continue
             page_blocks = doc.page_blocks(p)
             text_n = sum(len(t) for b in page_blocks for t in b.text.split())
             if text_n < 20:  # 스캔·빈 쪽은 repair(전체 비전)의 몫

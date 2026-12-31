@@ -139,6 +139,52 @@ def test_run_ingest_records_vision_in_summary(tmp_path, monkeypatch):
         assert row.get("vision") == want
         assert {"id", "pages", "engine", "score", "ok", "issues", "bad_pages", "blocks", "chunks", "tables", "sec", "log"} <= set(row)
     assert [c["vision"] for c in calls] == [gemini_vision.gemini_vision, None]
+    # 비전이 있으면 차트·도표 설명(describe_images)까지 켜고, 비전이 없으면 끈다
+    assert [c["describe_images"] for c in calls] == [True, False]
+    assert json.loads((out / "summary.json").read_text(encoding="utf-8"))[0].get("describe_images") is None
+
+
+def test_run_ingest_no_describe_images_flag(tmp_path, monkeypatch):
+    """비전을 켜도 --no-describe-images면 그림 설명은 끈다 (비용 절약)."""
+    calls = []
+    monkeypatch.setattr(run_ingest, "ingest", _fake_ingest(calls))
+    monkeypatch.setattr(gemini_vision, "find_key", lambda: "k")
+    cache, out = tmp_path / "cache", tmp_path / "out"
+    (cache / "d").mkdir(parents=True)
+    (cache / "d" / "a.pdf").write_bytes(b"%PDF")
+    here = tmp_path / "here"
+    here.mkdir()
+    (here / "manifest.json").write_text(json.dumps({"docs": [{"id": "a", "domain": "d", "file": "a.pdf", "pages": 1}]}),
+                                        encoding="utf-8")
+    monkeypatch.setattr(run_ingest, "HERE", here)
+    monkeypatch.setattr(run_ingest, "CACHE", cache)
+    monkeypatch.setattr(run_ingest, "OUT", out)
+    run_ingest.main(["--no-describe-images"])
+    assert calls[0]["vision"] is gemini_vision.gemini_vision
+    assert calls[0]["describe_images"] is False
+    row = json.loads((out / "summary.json").read_text(encoding="utf-8"))[0]
+    assert row.get("vision") == "gemini" and "describe_images" not in row
+
+
+def test_bench_qa_drops_docs_without_chunks(tmp_path, monkeypatch):
+    """조각이 0개인 문서(OCR·비전 없이 못 읽은 스캔본)는 코퍼스와 질문에서 뺀다."""
+    import bench_qa
+
+    here, results = tmp_path / "here", tmp_path / "results"
+    here.mkdir()
+    results.mkdir()
+    (here / "manifest.json").write_text(json.dumps({"docs": [
+        {"id": "a", "domain": "d", "file": "가.pdf"},
+        {"id": "b", "domain": "d", "file": "나.pdf"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    row = {"text": "본문", "meta": {"pages": [1], "kind": "text"}}
+    (results / "a.chunks.jsonl").write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    (results / "b.chunks.jsonl").write_text("", encoding="utf-8")  # 조각 0개 (못 읽은 문서)
+    monkeypatch.setattr(bench_qa, "HERE", here)
+    monkeypatch.setattr(bench_qa, "RESULTS", results)
+    chunks, have, empty = bench_qa.load_chunks()
+    assert [c.text for c in chunks] == ["본문"]
+    assert list(have) == ["가.pdf"] and empty == ["나.pdf"]
 
 
 def test_write_reports_keeps_env_limit_out_of_findings(tmp_path, monkeypatch):

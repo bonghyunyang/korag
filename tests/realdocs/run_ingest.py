@@ -5,6 +5,7 @@
       python tests/realdocs/run_ingest.py --no-vision  # 비전 없이 (주간 로컬 기준선)
 
 OCR은 ingest 기본값(ocr="auto")이 맡는다. summary.json row에 "vision"(쓴 경우만)과 "ocr"을 남긴다.
+비전이 있으면 글이 있는 쪽의 차트·도표도 비전으로 설명해 붙인다(describe_images=True, --no-describe-images로 끔).
 """
 import argparse
 import json
@@ -32,10 +33,15 @@ def pick_vision(no_vision: bool):
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-vision", action="store_true", help="비전 모델 없이 (로컬 전용 기준선)")
+    ap.add_argument("--no-describe-images", action="store_true",
+                    help="비전이 있어도 글이 있는 쪽의 차트·도표 설명(describe_images)은 끈다 (비용 절약)")
     a = ap.parse_args(argv)
     vision = pick_vision(a.no_vision)
+    # 글자 검수를 통과했지만 차트·도표가 있는 쪽의 숫자까지 검색되게 — 비전이 있을 때 기본으로 켠다
+    describe = vision is not None and not a.no_describe_images
     ocr = resolve_ocr("auto")  # ingest 기본값과 같은 OCR (없으면 None)
-    print(f"비전: {vision_env.NAME if vision else '없음'} · OCR: {ocr.name if ocr else '없음'}")
+    print(f"비전: {vision_env.NAME if vision else '없음'} · OCR: {ocr.name if ocr else '없음'}"
+          f" · 그림 설명: {'켜짐' if describe else '꺼짐'}")
 
     manifest = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
@@ -47,7 +53,7 @@ def main(argv: list[str] | None = None) -> None:
             continue
         t0 = time.time()
         try:
-            res = ingest(path, vision=vision)
+            res = ingest(path, vision=vision, describe_images=describe)
             dt = time.time() - t0
             codes = sorted({i.code for i in res.report.issues})
             bad = sorted(p for p in res.report.bad_pages if p is not None)
@@ -63,6 +69,8 @@ def main(argv: list[str] | None = None) -> None:
                 row["ocr"] = ocr.name
             if vision:
                 row["vision"] = vision_env.NAME
+            if describe:
+                row["describe_images"] = True
             rows.append(row)
             (OUT / f"{d['id']}.md").write_text(res.doc.markdown(page_marks=True), encoding="utf-8")
             (OUT / f"{d['id']}.chunks.jsonl").write_text(

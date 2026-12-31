@@ -2,8 +2,9 @@
   "comment": "실문서 평가용 다운로드 목록. 파일 자체는 저작권 때문에 저장소에 넣지 않는다 (realdocs_cache/는 gitignore). 출처: allganize/RAG-Evaluation-Dataset-KO documents.csv (MIT)",
   "docs": [
     {"id": "medical_eye_guideline", "domain": "medical", "pages": 43,
-     "url": "https://www.gidcc.or.kr/wp-content/uploads/2017/09/2017%EB%85%84-%EC%95%88%EA%B3%BC%EA%B0%90%EC%97%BC%EB%B3%91-%EA%B4%80%EB%A6%AC%EC%A7%80%EC%B9%A8.pdf",
-     "file": "2017년-안과감염병-관리지침.pdf", "why": "공공 지침서: 목차·표·개조식 구조"},
+     "url": "https://www.iccon.or.kr/rang_board/inc/download.php?code=iccons_guide&num=755",
+     "file": "2017년-안과감염병-관리지침.pdf", "why": "공공 지침서: 목차·표·개조식 구조",
+     "note": "2026-12-31 점검: 원 gidcc.or.kr 주소는 404. 같은 문서(질병관리본부 2017년도 안과 감염병 관리지침, 43쪽)를 ICCON 중소병원 감염관리 네트워크 공개 게시글 첨부에서 직접 내려받아 확인"},
     {"id": "medical_kafm", "domain": "medical", "pages": 6,
      "url": "https://kjfm.or.kr/upload/pdf/Kafm015-11-15.pdf",
      "file": "Kafm015-11-15.pdf", "why": "2단 조판 학술지"},
@@ -12,7 +13,8 @@
      "file": "9906002.pdf", "why": "1999년 학술지: 오래된 글꼴·인코딩 스트레스 테스트"},
     {"id": "medical_ophtha", "domain": "medical", "pages": 2,
      "url": "https://www.ophthalmology.org/publication/pdf/2014_08.pdf",
-     "file": "2014_08.pdf", "why": "짧은 학회지"},
+     "file": "2014_08.pdf", "why": "짧은 학회지",
+     "note": "2026-12-31 점검: 일반 HTTP에서는 200 OK(PDF 684KB, 2쪽). GitHub-hosted 러너에서는 143바이트 HTML 차단 페이지가 와서 실패한다(사이트 쪽 IP 차단으로 보임) — 주소는 그대로 둔다"},
     {"id": "law_tax_2024", "domain": "law", "pages": 32,
      "url": "https://www.kacpta.or.kr/data/notice/notice/%281%29%202024%20%EB%8B%AC%EB%9D%BC%EC%A7%80%EB%8A%94%20%EC%84%B8%EA%B8%88%EC%A0%9C%EB%8F%84.pdf",
      "file": "2024 달라지는 세금제도.pdf", "why": "세율표 등 숫자 표 다수"},
@@ -21,7 +23,8 @@
      "file": "MezzoMedia 산업 보고서 e커머스.pdf", "why": "디자인 중심 슬라이드형 리포트"},
     {"id": "commerce_dighty", "domain": "commerce", "pages": 26,
      "url": "https://www.dighty.com/files/insight-report/2023/Dighty_data_insight_report_2023.pdf",
-     "file": "Dighty Data Insight Report 2023.pdf", "why": "인포그래픽 리포트"},
+     "file": "Dighty Data Insight Report 2023.pdf", "why": "인포그래픽 리포트",
+     "note": "2026-12-31 점검: 죽은 URL. www.dighty.com이 www.nhndata.com으로 넘기는데 그쪽도 404이고, 배포처 블로그에 '본 리포트는 배포가 종료되었습니다'라고 적혀 있다. 대체 공개 URL을 찾지 못함"},
     {"id": "commerce_krei", "domain": "commerce", "pages": 9,
      "url": "https://repository.krei.re.kr/bitstream/2018.oak/30502/1/PRP008.pdf",
      "file": "PRP008.pdf", "why": "연구기관 보고서"},
@@ -32,8 +35,9 @@
      "url": "https://www.kca.kr/Media_Issue_Trend/vol50/download/KCA_Media_Issue_Trend_vol50_trend_report_03.pdf",
      "file": "KCA Media Issue Trend Vol 50 Report.pdf", "why": "기관 트렌드 리포트"},
     {"id": "commerce_kpmg", "domain": "commerce", "pages": 32,
-     "url": "https://assets.kpmg.com/content/dam/kpmg/kr/pdf/2022/issue-monitor/kr-im-new-luxury-business-trends-20220520.pdf",
-     "file": "kr-im-new-luxury-business-trends-20220520.pdf", "why": "기업 리포트"}
+     "url": "https://kpmg.com/content/dam/kpmgsites/kr/pdf/archive/issue-monitor/kpmg-kr-im-new-luxury-business-trends-20220520.pdf",
+     "file": "kr-im-new-luxury-business-trends-20220520.pdf", "why": "기업 리포트",
+     "note": "2026-12-31 점검: 원 assets.kpmg.com 주소는 404. 삼정KPMG 'Past reports-archive'가 가리키는 같은 보고서(ISSUE MONITOR May 2022 제147호, 32쪽) 새 주소로 바꿈 — 내려받아 PDF·쪽수 확인"}
   ],
   "qa_source": "https://huggingface.co/datasets/allganize/RAG-Evaluation-Dataset-KO/resolve/main/rag_evaluation_result.csv"
 }
