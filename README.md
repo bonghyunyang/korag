@@ -22,7 +22,7 @@ for chunk in result.chunks:      # pieces ready for RAG
 ```
 
 > Status: v0.1. Validated against 21 real public/corporate documents (8 PDF + 13 HWP-family)
-> and 26 real questions (numbers below).
+> and real questions from allganize's public Korean RAG evaluation set (latest CI numbers below).
 
 ## The accident this tool prevents
 
@@ -61,16 +61,19 @@ If **"Korean documents + RAG + repeated operation"** all apply to you, this is y
 ## Install
 
 ```bash
-pip install "korag[all]"        # everything: PDF, HWP, Office, Korean morphology
+pip install "korag[all]"        # PDF (OpenDataLoader + pypdfium2), HWP, Office, Korean morphology — no AGPL
 pip install "korag[hwp]"        # or pick what you need: pdf, hwp, office, ko
 pip install "korag[ocr]"        # optional: free local Korean OCR for scanned PDF pages (no torch)
+pip install "korag[pymupdf]"    # optional: PyMuPDF4LLM, the only AGPL-3.0 engine
 korag doctor                    # see which engines (and OCR engines) are ready
 ```
 
-The default PDF engine (OpenDataLoader PDF) requires Java 11+. The core depends only on
-langgraph and langchain-core, so it is easy to carry into air-gapped networks. Without Java (and
-without the AGPL PyMuPDF4LLM), korag falls back to pypdfium2 from `korag[pdf]`, which reads
-digital text pages as plain text.
+The default PDF engine (OpenDataLoader PDF) requires Java 11+. Everything in `korag[all]`
+(Apache-2.0 / MIT / BSD) can be used in commercial products; the AGPL-3.0 PyMuPDF4LLM is not part
+of `all` and is installed only with `korag[pymupdf]`. The core depends only on langgraph and
+langchain-core, so it is easy to carry into air-gapped networks. Without Java (and without
+PyMuPDF4LLM), korag falls back to pypdfium2 from `korag[pdf]`, which reads digital text pages as
+plain text.
 
 ## Usage
 
@@ -167,8 +170,11 @@ the pages are an infographic and a chart summary):
 | Statistics Korea, Oct 2026 industrial activity (press release, PDF) | score 0.989 · `scan_page` p.5 · 15,872 Hangul chars | score **1.00** · no issues · 15,973 chars |
 | Statistics Korea, 2021 wage-worker debt (PDF) | score 0.983 · `scan_page` p.3 · 14,646 chars | score **1.00** · no issues · 14,844 chars |
 
-The numbers inside the infographic (e.g. `3.6%감소`, `6.5%`, `0.4p 하락`) are read; reading order on
-infographic pages is rough and white-on-color titles can be missed.
+The numbers inside the infographic (e.g. `3.6%감소`, `6.5%`, `0.4p 하락`) are read. OCR boxes are
+ordered by splitting the page at the gaps between boxes (2–3 column cards and stepped layouts,
+with full-width titles and footnotes kept in place); regression tests use the RapidOCR box
+coordinates from a real Korean government PPTX (`tests/test_ocr_layout.py`, 12 tests). Complex
+infographic pages can still come out in rough reading order, and white-on-color titles can be missed.
 
 **Plug in any OCR engine.** Anything with `name`, `available()` and `read(png) -> str` works,
 and so does a plain function:
@@ -211,7 +217,9 @@ result = ingest("보고서.pdf", vision=chat_model, describe_images=True)   # nu
 - `vision`: **only** pages that failed inspection are rendered as images and re-read by
   the model. The whole document is never sent, so cost stays low.
 - `describe_images`: for pages where text parsed fine but charts/infographics exist,
-  attaches an image description (one vision call per image page = extra cost).
+  attaches an image description (one vision call per image page = extra cost). A page that
+  vision already re-read during repair is not sent to vision a second time, and the realdocs
+  OCR + vision benchmark turns `describe_images` on by default.
 - `llm`: attaches a retrieval summary to each table. The original table is kept as-is.
 
 Any LangChain chat model works. Without any model (air-gapped), everything else still runs.
@@ -246,6 +254,7 @@ route → parse → inspect ─┬─ pass ──────────→ chu
 | Encoding damage | Mojibake like `¹®¼­` |
 | Wrong script | Korean scans read by a Chinese OCR etc., coming out mostly Hanja (found in a real document) |
 | Table misalignment | Tables whose rows have different cell counts |
+| Sparse table | Tables whose cells are >60% empty (warning only). HWP and PPTX merged cells are filled first, so merged-heavy tables are not flagged by mistake |
 
 ### Chunking rules
 
@@ -265,9 +274,9 @@ route → parse → inspect ─┬─ pass ──────────→ chu
 | PDF (digital text, no Java / no AGPL) | pypdfium2 (PDFium) | Apache-2.0 / BSD-3-Clause | Part of `korag[pdf]`. Plain text only (no table structure) |
 | PDF (scanned pages) | RapidOCR + onnxruntime | Apache-2.0, MIT | Optional: `pip install "korag[ocr]"`. Korean PP-OCRv5 model, only for pages that failed inspection |
 | PDF | vision model | - | Only when you pass `vision=` |
-| HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion |
+| HWP, HWPX | syhwp | MIT | Reads the original directly, no PDF conversion. Merged cells filled across their span (like XLSX) |
 | HWPML (.hwp/.hml) | built-in adapter | - | XML files produced by law.go.kr "Save as HWP"; automatic fallback when syhwp rejects |
-| DOCX, PPTX | python-docx, python-pptx | MIT | PPTX: slide = page, speaker notes included |
+| DOCX, PPTX | python-docx, python-pptx | MIT | PPTX: slide = page, speaker notes included; PPTX tables fill merged cells (like XLSX) |
 | XLSX, XLS | openpyxl, xlrd | MIT, BSD | Sheet = page. Merged cells filled, title/unit/note rows kept as text, row labels carried down in statistics tables |
 
 Adding an engine means implementing a single `parse(path, pages)`:
@@ -292,7 +301,7 @@ OCR engines have their own, smaller interface (`read(png) -> str`) and registry:
 - `expect`: phrases that must appear in the output
 - `same_row`: values that must share the **same table row** (verifies table structure survived)
 
-### Real-document validation (2026-12, 8 PDFs + 13 HWP-family + 26 real questions from allganize)
+### Real-document validation (2026-12-11: 8 PDFs + 13 HWP-family + 26 real questions from allganize)
 
 | Metric | Result | Notes |
 |---|---|---|
@@ -303,14 +312,38 @@ OCR engines have their own, smaller interface (`read(png) -> str`) and registry:
 | Same-document HWPX↔PDF cross-coverage (3 pairs) | 95.3–99.4% | Includes a document with 1,343 merged cells |
 | Inspection detections | **0 false positives** | Every flagged scan/breakage/wrong-script was a real problem |
 
-Yes, 26 questions is a small sample — it is the entire intersection of the public
-allganize RAG-Evaluation-Dataset-KO with the documents held here. The harness and the
-document URL manifest live in `tests/realdocs/`, so every number above is reproducible
-by anyone. Expanding the evaluation set is roadmap #1.
+### Latest CI benchmark (2026-12-31)
+
+CI re-downloads the public documents and re-runs the harness in `tests/realdocs/`. Latest results:
+
+| Run (2026-12-31) | Corpus | Parse exceptions | recall@1 | recall@3 | recall@5 |
+|---|---|---|---|---|---|
+| Weekly baseline, local only (run [52891818250](https://github.com/bonghyunyang/korag/actions/runs/52891818250)) | 6 documents / 168 chunks, 25 questions | 0 | 22/25 (88.0%) | 24/25 (96.0%) | 24/25 (96.0%) |
+| Manual `with_ocr_vision`, OCR + Gemini vision + image description (run [52784403707](https://github.com/bonghyunyang/korag/actions/runs/52784403707)) | 8 documents / 250 chunks, 32 questions | 0 | 27/32 (84.4%) | 30/32 (93.8%) | 31/32 (96.9%) |
+| Manual run on PR #7 branch, local only (run [52794361291](https://github.com/bonghyunyang/korag/actions/runs/52794361291)) | 8 documents / 266 chunks, 36 questions | 0 | 30/36 (83.3%) | 35/36 (97.2%) | 35/36 (97.2%) |
+
+- OCR + vision run: all 8 documents passed inspection at score 1.00; the one recall@5 miss is the
+  MezzoMedia p.11 chart question (image evidence 6/7).
+- Without OCR or vision, two scan-only PDFs (`Kafm015-11-15.pdf`,
+  `kr-im-new-luxury-business-trends-20220520.pdf`) produce 0 chunks and are dropped from the
+  question set instead of being counted as retrieval misses. That baseline downloaded 8 of 11
+  manifest URLs: two sites returned a 143-byte block page to GitHub runners and one report is
+  discontinued (notes in `tests/realdocs/manifest.json`), which is why the question count moves
+  between runs (the PR #7 run downloaded 10 of 11).
+- The optional Gemini-embedding hybrid step is `continue-on-error`; in run 52891818250 it stopped
+  with HTTP 429, so these numbers are BM25 only.
+
+The question set is small (25–36 questions across the latest runs) — it is the intersection of
+the public allganize RAG-Evaluation-Dataset-KO with the documents that download here. The
+harness and the document URL manifest live in `tests/realdocs/`, so every number above is
+reproducible by anyone. Expanding the evaluation set is roadmap #1.
 
 These numbers are not a one-off: **CI re-downloads the documents and re-measures weekly**
 (`.github/workflows/realdocs.yml`). The badge at the top goes red if parsing throws,
-the corpus shrinks, or local-only recall@5 drops below 90%.
+fewer than 20 questions remain, or local-only recall@5 drops below 90%. The scheduled run is
+the local-only baseline; a manual `workflow_dispatch` run can tick `with_ocr_vision` to run
+the same corpus and gates with Java 21 + OpenDataLoader + `korag[ocr]` + Gemini vision
+(`vision=`, `describe_images=True`, or OCR only when `GOOGLE_API_KEY` is not set).
 
 On top of that, a **daily self-improvement loop** (`.github/workflows/self-improve.yml`)
 processes documents it has never seen before — sampled from government press releases
@@ -325,7 +358,8 @@ Gemini vision (`vision=`, when the `GOOGLE_API_KEY` secret is set) switched on: 
 first, vision only what is still left, and the fixed-corpus gate in the loop runs the same way. Each
 finding records `ocr`, `vision` and the graph `log`, so a `scan_page` that remains even with OCR and
 vision on is treated as something to fix (or, if the log shows a vision API error, reported as a
-transient failure). The weekly fixed-corpus run above stays local-only (`--no-vision`) as the baseline.
+transient failure). The weekly fixed-corpus run above stays local-only (`--no-vision`) as the
+baseline; the manual `with_ocr_vision` job measures the OCR + vision path.
 
 **Daily run history** (documents processed per day, status, issues, what was fixed, new sources,
 test counts) is generated automatically and kept on one page instead of in this README:
@@ -346,13 +380,17 @@ Things you should know before you use it.
 - **Inspection is rule-based.** It catches the failure classes it knows. The "wrong script"
   rule above exists because a real document taught us. A long tail of failure modes remains;
   the rule set grows as it gets used.
-- **Merged cells in HWP tables** are not unmerged by the engine (syhwp), so cells can shift.
-  Measured: 95.3% cross-coverage on a document with 1,343 merged cells.
+- **Merged cells in HWP and PPTX tables** are repeated across the cells they cover, as in XLSX,
+  because Markdown tables have no column spans. Covered cells are filled first, so merged-heavy
+  tables no longer trigger false `table_sparse` warnings; the output is still a filled grid
+  rather than a true merged table. Cross-coverage on a document with 1,343 merged cells: 95.3%.
 - Numbers inside **chart images on text-bearing pages** are not read by default. Turn on
   `describe_images=True` (extra cost).
 - **Scanned PDF pages** are recovered by the optional local OCR (`korag[ocr]`), but a small mobile
   OCR model has limits: earlier measurements on low-resolution two-column scans were not good
-  enough for retrieval, and infographic pages come out in rough reading order. OCR text that passes
+  enough for retrieval, and complex infographic pages can come out in rough reading order.
+  Multi-column, card and stepped layouts are split by box gaps and read column by column (tested
+  on real PPTX OCR boxes), but white-on-color titles can still be missed. OCR text that passes
   inspection is kept and is not sent on to vision, so for such documents use `vision=model, ocr=False`.
 - **Images inside HWP/DOCX/XLSX** are not read (placeholder only). OCR and vision cover PDF pages and
   picture-only PPTX slides; a picture on a slide that already has text is not read.
