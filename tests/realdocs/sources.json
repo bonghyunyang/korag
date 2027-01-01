@@ -285,6 +285,21 @@
       "url": "https://ilasskorea.org/file/download/14103",
       "name": "한국분무공학회_논문_템플릿_워드_v1.2.docx",
       "why": "한국분무공학회 2026 추계학술대회 워드 양식. 같은 안내 문장이 되풀이되는 본문에 1칸짜리 표, 3행 3열 표, 그림 1개가 섞여 있어 되풀이 문장과 표 읽기를 시험"
+    },
+    {
+      "url": "https://www.kibme.org/info/download?bf_idx=608&bf_name=20261123170212685.docx&bf_name_server=%eb%85%bc%eb%ac%b8%ed%88%ac%ea%b3%a0%ec%83%98%ed%94%8c(%ea%b5%ad%eb%ac%b8-word).docx",
+      "name": "방송미디어공학회_논문투고샘플_국문_워드.docx",
+      "why": "한국방송·미디어공학회 국문 투고 샘플. 한글 7천여 자 본문에 12행 2열·6행 3열·3행 4열 표와 그림 1개가 섞인 워드 논문에서 표지 정보와 본문 절, 표 읽기를 시험"
+    },
+    {
+      "url": "https://www.amxlab.re.kr/downloads/submission-guidelines.hwpx",
+      "name": "예술양적연구_논문투고_및_작성규정.hwpx",
+      "why": "학술지 예술양적연구 투고 규정. 표 없이 제1조(목적)부터 조·항 번호가 이어지는 hwpx에서 법령이 아닌 규정의 조항 청킹을 시험"
+    },
+    {
+      "url": "https://www.amxlab.re.kr/downloads/formatting-summary.xlsx",
+      "name": "예술양적연구_논문투고양식_요약표.xlsx",
+      "why": "같은 학술지의 작성양식 요약표. 병합 칸이 있는 시트와 같은 크기의 병합 없는 시트가 함께 있고 칸마다 설명 글이 든 엑셀에서 글 위주 표 읽기를 시험"
     }
   ]
 }

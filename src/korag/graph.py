@@ -93,6 +93,7 @@ def build_ingest_graph(
                 f"{Path(path).suffix} 파일을 읽을 엔진이 없습니다. `korag doctor`로 설치 상태를 확인하세요."
             )
         facts: dict = {}
+        log = ["엔진 순서: " + " → ".join(p.name for p in queue)]
         suffix = Path(path).suffix.lower()
         if suffix == ".pptx" and PptxParser().available():
             try:
@@ -101,11 +102,14 @@ def build_ingest_graph(
                 return {"queue": queue, "facts": facts, "log": [f"슬라이드 그림 확인 실패: {e}"]}
         if suffix == ".pdf" and pdfutil.available():
             try:
-                facts = {"raw_text": pdfutil.text_layer(path), "image_pages": pdfutil.image_pages(path)}
+                facts = {"raw_text": pdfutil.text_layer(path), "image_pages": pdfutil.image_pages(path),
+                         "blank_pages": pdfutil.blank_pages(path)}
+                if facts["blank_pages"]:
+                    log.append(f"원본이 빈 쪽: {sorted(facts['blank_pages'])} (그려진 것이 없음)")
             except Exception as e:  # 암호 걸린 PDF 등
                 facts = {}
                 return {"queue": queue, "facts": facts, "log": [f"텍스트 레이어 확인 실패: {e}"]}
-        return {"queue": queue, "facts": facts, "log": ["엔진 순서: " + " → ".join(p.name for p in queue)]}
+        return {"queue": queue, "facts": facts, "log": log}
 
     def parse(state: IngestState) -> dict:
         queue = list(state["queue"])

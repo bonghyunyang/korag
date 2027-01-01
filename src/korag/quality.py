@@ -139,6 +139,7 @@ def inspect(
     *,
     raw_text: dict[int, str] | None = None,
     image_pages: set[int] | None = None,
+    blank_pages: set[int] | None = None,
     pages: set[int] | None = None,
     min_coverage: float = 0.7,
 ) -> QualityReport:
@@ -146,6 +147,8 @@ def inspect(
 
     raw_text: PDF 텍스트 레이어처럼 "원래 들어 있어야 할 글자". 있으면 누락을 잡아낸다.
     image_pages: 그림이 있는 쪽. 글자는 없고 그림만 있으면 스캔본으로 본다.
+    blank_pages: 원본에 아무것도 그려져 있지 않은 쪽. 읽을 것이 없으니 비어 있어도 문제로 세지 않는다.
+        문서 전체가 빈 쪽이면 결과가 통째로 비므로 그대로 경고한다.
     """
     issues: list[Issue] = []
     if raw_text is not None:
@@ -154,6 +157,9 @@ def inspect(
         targets = list(doc.pages) or [None]
         if doc.page_blocks(None) and None not in targets:
             targets.append(None)
+    blank = blank_pages or set()
+    if blank.issuperset(targets):  # 고른 쪽(pages)이 아니라 문서 전체를 보고 정한다
+        blank = set()
     if pages is not None:
         targets = [p for p in targets if p in pages]
 
@@ -174,7 +180,7 @@ def inspect(
                 issues.append(Issue("low_coverage", f"원문 글자의 {cov:.0%}만 읽힘", page))
         elif shown < 20 and page is not None and image_pages and page in image_pages:
             issues.append(Issue("scan_page", "글자 없이 그림만 있는 쪽(스캔본 추정)", page))
-        elif got == 0 and (raw_text is None or not ref):
+        elif got == 0 and page not in blank and (raw_text is None or not ref):
             issues.append(Issue("empty", "읽힌 내용이 없음", page))
         issues.extend(check_blocks(blocks, page))
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import re
+import zlib
 from dataclasses import replace
 
 from .schema import Block
@@ -95,6 +97,64 @@ def image_pages(path: str) -> set[int]:
             if any(True for _ in pdf[i].get_objects(filter=(raw.FPDF_PAGEOBJ_IMAGE,), max_depth=3)):
                 found.add(i + 1)
         return found
+    finally:
+        pdf.close()
+
+
+# 화면에 아무것도 그리지 않는 PDF 명령(상태 저장·좌표·색·자르기·태그). 빈 쪽에도 흔히 들어 있다.
+_NO_PAINT = frozenset(b"q Q cm gs w J j M d ri i re W W* n g G rg RG k K cs CS sc SC scn SCN "
+                      b"BT ET Tf Tm Td TL Tc Tw Tz Tr Ts BMC BDC EMC MP DP".split())
+# 명령이 아닌 것: 문자열, 이름, 숫자, 묶음 기호
+_OPERANDS = re.compile(rb"\((?:\\.|[^\\()])*\)|<[0-9A-Fa-f\s]*>|/[^\s/<>\[\]()]*|[-+]?(?:\d+\.?\d*|\.\d+)(?=[\s\]>/]|$)|<<|>>|[\[\]]")
+
+
+def _draws_nothing(pdf, index: int) -> bool:
+    """쪽의 내용 스트림을 끝까지 풀 수 있고 그 안에 그리는 명령이 없는가. 모르는 모양이면 False.
+
+    pdfium은 압축이 깨진 스트림이나 잃어버린 그림을 오류 없이 '개체 0개'로 내놓아, 개체 수만으로는 백지와 구분되지 않는다.
+    pypdfium2에는 스트림을 꺼내는 함수가 없어, 그 쪽만 새 PDF로 옮겨 저장한 바이트에서 찾는다.
+    """
+    single = _pdfium().PdfDocument.new()
+    try:
+        single.import_pages(pdf, [index])
+        buf = io.BytesIO()
+        single.save(buf)
+    finally:
+        single.close()
+    data = buf.getvalue()
+    contents = re.search(rb"/Contents\s*(\[[^\]]*\]|\d+ 0 R)", data)
+    if contents is None:
+        return b"/Contents" not in data
+    content = b""
+    for num in re.findall(rb"(\d+) 0 R", contents[1]):
+        head = re.search(rb"\n%s 0 obj\s*(<<[^\r\n]*?>>)\s*stream\r?\n" % num, data)
+        length = head and re.search(rb"/Length (\d+)", head[1])
+        if not length:
+            return False
+        stream = data[head.end():head.end() + int(length[1])]
+        if b"/Filter" in head[1]:
+            if not re.search(rb"/Filter\s*(\[\s*)?/FlateDecode\s*(\]|/|>>)", head[1]) or b"/DecodeParms" in head[1]:
+                return False
+            try:
+                stream = zlib.decompress(stream)
+            except zlib.error:
+                return False
+        content += stream + b"\n"
+    return set(_OPERANDS.sub(b" ", content).split()) <= _NO_PAINT
+
+
+def blank_pages(path: str) -> set[int]:
+    """원래 아무것도 없는 쪽(인쇄용 백지) 번호. 개체와 주석이 없고, 내용 스트림에도 그리는 명령이 없어야 빈 쪽이다.
+
+    글자 층이 비었다는 것만으로는 빈 쪽이라고 하지 않는다 — 글자를 윤곽선으로 바꾼 쪽도 글자 층은 비어 있다.
+    """
+    import pypdfium2.raw as raw
+
+    pdf = _pdfium().PdfDocument(path)
+    try:
+        return {i + 1 for i in range(len(pdf))
+                if raw.FPDFPage_CountObjects(page := pdf[i]) == 0 and raw.FPDFPage_GetAnnotCount(page) == 0
+                and _draws_nothing(pdf, i)}
     finally:
         pdf.close()
 

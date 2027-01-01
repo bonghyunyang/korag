@@ -287,6 +287,14 @@ allganize 평가셋의 공개 PDF 8개(세금제도 책자, 의학 학회지·�
   PDF 순서는 `opendataloader → pymupdf → pypdfium2 → ocr → vision` — 기존 동작은 그대로 두고, 앞 엔진이 없을 때 글자 PDF를 평문으로 읽는다(표는 평문, 표 구조는 opendataloader의 몫).
   글자 없는 스캔 쪽은 검수(`scan_page`)에 걸려 전과 같이 `ocr` → `vision`이 맡는다. 재현 테스트는 `tests/test_pypdfium_parser.py`
 
+### PDF의 빈 쪽 (2027-01-02)
+
+- 통계청 보도자료 PDF 두 개의 인쇄용 백지(p.2·6, p.4)를 검수가 `empty`로 걸어, 모든 엔진과 OCR·비전이 백지를 다시 읽고도 경고가 남았다.
+  `pdfutil.blank_pages`가 원본에서 빈 쪽을 확인해 검수에 넘기고, 로그에 `원본이 빈 쪽: [..]`으로 남긴다. 테스트는 `tests/test_blank_pages.py`
+- 불변 조건: 무엇이라도 그려진 쪽을 못 읽었으면 반드시 걸린다. pdfium은 압축이 깨진 쪽도 오류 없이 개체 0개로 내놓으므로,
+  개체·주석이 0개이고 **내용 스트림이 온전히 풀리며 그리는 명령이 없을 때만** 빈 쪽이다. 모르는 모양이면 예전처럼 경고한다
+- 문서 전체가 빈 쪽이면 조각이 0개라 그대로 경고한다
+
 ## 11. 참고 링크
 
 - OpenDataLoader PDF: https://github.com/opendataloader-project/opendataloader-pdf
