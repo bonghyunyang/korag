@@ -18,9 +18,10 @@ from __future__ import annotations
 import importlib.util
 import io
 import re
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Callable, NamedTuple, Protocol, runtime_checkable
 
 from .. import pdfutil
+from ..markdown import grid_to_markdown
 from ..quality import broken_ratio
 from ..schema import Block, ParsedDoc, QualityReport
 from .base import NoEngineError, read_pages
@@ -115,7 +116,7 @@ class RapidOcrEngine:
             xs = [float(p[0]) for p in box]
             ys = [float(p[1]) for p in box]
             items.append((min(ys), min(xs), max(xs), max(ys) - min(ys), str(text)))
-        return "\n\n".join(layout_lines(items, image.width))
+        return _join_ocr_lines(layout_lines(items, image.width))
 
 
 # 읽는 순서를 가르는 기준. 상자 높이(h)에 견준 비율과 상자 수다.
@@ -127,6 +128,36 @@ _SPAN_MEDIAN_WIDTH = 1.8  # 보통 상자보다 1.8배는 넓어야 가로지르
 _SPAN_OVERLAP = 0.1  # 후보가 단마다 너비의 10% 넘게 걸치면 그 단을 가로지른 것
 _MAX_LINE_GAP = 0.15  # 한 줄을 잇다가 쪽 너비의 15% 넘게 비면 다른 줄로 본다
 
+# 표 되살리기 기준. 상자 높이(h)에 견준 비율과 글자 수다.
+_TBL_MIN_ROWS = 3  # 머리행을 포함해 이만큼의 행이 모여야 표로 본다
+_TBL_ALIGN = 0.6  # 같은 열의 왼쪽(또는 오른쪽) 끝이 글자 높이의 이 비율 안에서 맞아야 한다
+_TBL_GUTTER = 0.5  # 열 사이의 틈이 글자 높이의 이 비율 이상이어야 다른 칸으로 본다
+_TBL_CELL_MAX = 24  # 칸 하나 글자 수 상한 — 이보다 길면 문단 줄로 본다
+_TBL_CELL_MEAN = 16.0  # 한 행 칸들의 평균 글자 수 상한
+_TBL_PROSE_ENDS = (".", "?", "!", "。")  # 이렇게 끝나는 칸이 1/4을 넘으면 문장이다
+
+
+class _Table(NamedTuple):
+    rows: list[list[tuple]]  # 행별 상자 (왼쪽→오른쪽)
+    top: float
+    bottom: float
+
+
+def _join_ocr_lines(lines: list[str]) -> str:
+    """줄들을 빈 줄로 이어 붙이되, 표 줄(|로 시작)은 한 덩어리로 붙인다.
+
+    OcrParser는 빈 줄로 문단을 나누고, 한 문단이 머리·구분선·행을 갖춘 파이프 표면 표 블록으로
+    받는다. 표 줄을 빈 줄로 갈라 놓으면 한 줄씩 글 블록이 되어 표가 사라진다.
+    """
+    groups: list[tuple[bool, list[str]]] = []
+    for line in lines:
+        is_table = line.startswith("|")
+        if groups and groups[-1][0] == is_table:
+            groups[-1][1].append(line)
+        else:
+            groups.append((is_table, [line]))
+    return "\n\n".join(("\n" if is_table else "\n\n").join(g) for is_table, g in groups)
+
 
 def layout_lines(items: list[tuple], width: float) -> list[str]:
     """OCR 상자들을 읽는 순서의 줄로 묶는다. items = (위 y, 왼 x, 오른 x, 높이, 글).
@@ -134,14 +165,98 @@ def layout_lines(items: list[tuple], width: float) -> list[str]:
     상자 사이 빈 틈을 따라 영역을 나눠 읽는다.
     - 왼오른쪽 틈이 있고 양쪽에 글이 여러 줄 쌓였으면 단으로 나눠 단째로 읽는다 (2단·3단 카드·계단 배치)
     - 전체 너비를 가로지르는 제목·각주는 위아래 띠로 떼어 제자리에 끼운다
+    - 좌표가 뚜렷한 표(여러 행·열이 맞고 칸이 짧은 것)는 마크다운 표로 되살린다. 애매하면 평문 그대로 둔다
     - 더 나눌 데가 없으면 y로 줄을 묶고 줄 안에서는 x 순서로 잇는다
     """
     if not items:
         return []
+    table = _find_table(items)
+    if table is None:
+        return _plain_lines(items, width)
+    ids = {id(t) for row in table.rows for t in row}
+    mid = lambda t: t[0] + max(1.0, t[3]) / 2
+    if any(id(t) not in ids and t[4].strip() and table.top < mid(t) < table.bottom for t in items):
+        return _plain_lines(items, width)  # 표 옆에 글이 나란히 있으면 읽는 순서를 가를 수 없다 → 평문
+    above = [t for t in items if id(t) not in ids and mid(t) <= table.top]
+    below = [t for t in items if id(t) not in ids and mid(t) >= table.bottom]
+    grid = [[cell[4].strip() for cell in row] for row in table.rows]
+    return [*_plain_lines(above, width), *grid_to_markdown(grid).splitlines(), *_plain_lines(below, width)]
+
+
+def _plain_lines(items: list[tuple], width: float) -> list[str]:
     lines: list[str] = []
     for group in _reading_blocks(list(items)):
         lines.extend(_sort_lines(group, width))
     return lines
+
+
+def _median(values: list[float]) -> float:
+    s = sorted(values)
+    return s[len(s) // 2] if s else 0.0
+
+
+def _rows_by_y(items: list[tuple]) -> list[list[tuple]]:
+    """y가 겹치는 상자를 한 줄로 묶는다 (_sort_lines의 줄 묶기와 같은 기준)."""
+    rows: list[list[tuple]] = []
+    for it in sorted(items, key=lambda t: (t[0], t[1])):
+        if rows and abs(rows[-1][0][0] - it[0]) < max(it[3], rows[-1][0][3]) * 0.6:
+            rows[-1].append(it)
+        else:
+            rows.append([it])
+    return rows
+
+
+def _cells_short(rows: list[list[tuple]]) -> bool:
+    """칸이 짧은 항목인가. 길거나 문장으로 끝나는 칸이 많으면 문단으로 본다."""
+    lens = [len(c[4].strip()) for r in rows for c in r]
+    if max(lens) > _TBL_CELL_MAX or sum(lens) / len(lens) > _TBL_CELL_MEAN:
+        return False
+    prose = sum(1 for r in rows for c in r if c[4].strip().endswith(_TBL_PROSE_ENDS))
+    return prose * 4 < len(lens)
+
+
+def _columns_aligned(rows: list[list[tuple]], k: int, h: float) -> bool:
+    """열마다 왼쪽 끝 또는 오른쪽 끝이 맞고, 열 사이 틈이 또렷한가."""
+    for j in range(k):
+        left = max(r[j][1] for r in rows) - min(r[j][1] for r in rows)
+        right = max(r[j][2] for r in rows) - min(r[j][2] for r in rows)
+        if min(left, right) > _TBL_ALIGN * h:
+            return False
+    return all(min(r[j + 1][1] - r[j][2] for r in rows) >= _TBL_GUTTER * h for j in range(k - 1))
+
+
+def _is_justified_prose(rows: list[list[tuple]], k: int, h: float) -> bool:
+    """모든 열이 같은 너비의 꽉 찬 줄이면 양끝 맞춤 문단이다 (2단 본문을 표로 잘못 읽지 않게)."""
+    for j in range(k):
+        widths = [r[j][2] - r[j][1] for r in rows]
+        med = _median(widths)
+        if med < 4 * h or max(widths) - min(widths) > 0.15 * med:
+            return False
+    return True
+
+
+def _find_table(items: list[tuple]) -> _Table | None:
+    """좌표가 뚜렷한 표 하나를 찾는다. 없으면 None (평문으로 둔다)."""
+    filled = [t for t in items if t[4].strip()]
+    if len(filled) < _TBL_MIN_ROWS * 2:
+        return None
+    rows = [sorted(r, key=lambda t: (t[1], t[2])) for r in _rows_by_y(filled)]
+    best: _Table | None = None
+    i = 0
+    while i < len(rows):
+        k = len(rows[i])
+        j = i
+        while j < len(rows) and len(rows[j]) == k:
+            j += 1
+        run = rows[i:j]
+        if k >= 2 and len(run) >= _TBL_MIN_ROWS:
+            h = _median([t[3] for r in run for t in r])
+            if (_cells_short(run) and _columns_aligned(run, k, h) and not _is_justified_prose(run, k, h)):
+                cand = _Table(run, min(r[0][0] for r in run), max(r[0][0] + r[0][3] for r in run))
+                if best is None or len(run) * k > len(best.rows) * len(best.rows[0]):
+                    best = cand
+        i = j
+    return best
 
 
 def _reading_blocks(items: list[tuple]) -> list[list[tuple]]:
@@ -381,6 +496,16 @@ def resolve_ocr(spec: Any) -> OcrEngine | None:
 OCR_FIXES = frozenset({"scan_page", "empty", "low_coverage", "broken_chars", "jamo_split", "mojibake", "wrong_script"})
 MOSTLY_BROKEN = 0.3  # 깨진 글자가 이만큼이면 표도 못 쓰는 것으로 보고 OCR에 넘긴다
 
+_PIPE_SEP = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
+
+
+def _is_pipe_table(para: str) -> bool:
+    """머리행 · 구분선 · 같은 칸 수의 행을 갖춘 파이프 표 한 덩어리인가."""
+    lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+    if len(lines) < 3 or not all(ln.startswith("|") for ln in lines) or not _PIPE_SEP.match(lines[1]):
+        return False
+    return len({ln.count("|") for ln in lines}) == 1
+
 
 class OcrParser:
     """OCR 엔진을 파서 규격(Parser)으로 감싼다. PDF는 쪽을 그림으로 떠서, PPTX는 장에 든 그림을 OCR에 넘긴다."""
@@ -418,8 +543,15 @@ class OcrParser:
 
     def parse(self, path: str, pages: set[int] | None = None) -> ParsedDoc:
         def to_blocks(text: str, page: int) -> list[Block]:
-            # OCR 글은 마크다운이 아니다. 줄 앞 기호(#, |, -)가 제목·표로 오해되지 않게 글 블록으로만 만든다
-            return [Block("text", para.strip(), page=page) for para in re.split(r"\n\s*\n", text) if para.strip()]
+            # OCR 글은 마크다운이 아니다. 줄 앞 기호(#, -, |)는 제목·표로 오해하지 않고 글 블록으로 둔다.
+            # 다만 좌표로 되살린 표처럼 머리행·구분선·같은 칸 수를 갖춘 파이프 표만 표 블록으로 받는다.
+            out: list[Block] = []
+            for para in re.split(r"\n\s*\n", text):
+                para = para.strip()
+                if not para:
+                    continue
+                out.append(Block("table" if _is_pipe_table(para) else "text", para, page=page))
+            return out
 
         blocks, errors = read_pages(path, pages, self.scale, self.engine.read, to_blocks)
         return ParsedDoc(source=str(path), engine=self.name, blocks=blocks,
