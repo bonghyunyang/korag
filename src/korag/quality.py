@@ -120,6 +120,20 @@ def _reference_coverage(extracted: str, ref: str) -> float:
     return min(amount, coverage(extracted, healthy)) if healthy_n >= 30 else amount
 
 
+def _wordless_reference(ref: str) -> bool:
+    """글자 층에 글자다운 글자(한글·영숫자·한자)가 거의 없으면 기준으로 쓸 수 없다.
+
+    글꼴이 깨진 PDF는 글자 층이 기호(예: '·')만으로 꺼내지는 경우가 있다. 그런 층을 기준으로
+    삼으면 OCR이 한글을 제대로 읽어도 '누락'으로 걸려 영영 통과하지 못한다.
+    깨진 글자 코드(broken_chars·jamo_split·mojibake)로 이미 잡히는 층은 기존 계산(_reference_coverage)에 맡긴다.
+    """
+    plain = _plain(ref)
+    if not plain or {i.code for i in check_blocks([Block("text", ref)])} & {c for c, _, _ in _UNTRUSTED}:
+        return False
+    words = sum(1 for c in plain if _is_hangul(c) or (c.isascii() and c.isalnum()) or "\u4e00" <= c <= "\u9fff")
+    return words < 0.25 * len(plain)
+
+
 def inspect(
     doc: ParsedDoc,
     *,
@@ -149,8 +163,10 @@ def inspect(
         got = len(_plain(extracted))
         # 발표자 노트는 화면에 없는 글이라, 노트가 길어도 화면의 그림을 읽은 것은 아니다
         shown = len(_plain("\n".join(b.content for b in blocks if not b.meta.get("note"))))
-        ref =raw_text.get(page, "") if (raw_text and page is not None) else ""
+        ref = raw_text.get(page, "") if (raw_text and page is not None) else ""
         ref_n = len(_plain(ref))
+        if ref_n >= 30 and _wordless_reference(ref):
+            ref, ref_n = "", 0  # 기준으로 못 쓰는 글자 층은 없는 것처럼 본다
 
         if ref_n >= 30:
             cov = _reference_coverage(extracted, ref)
@@ -158,7 +174,7 @@ def inspect(
                 issues.append(Issue("low_coverage", f"원문 글자의 {cov:.0%}만 읽힘", page))
         elif shown < 20 and page is not None and image_pages and page in image_pages:
             issues.append(Issue("scan_page", "글자 없이 그림만 있는 쪽(스캔본 추정)", page))
-        elif got == 0 and raw_text is None:
+        elif got == 0 and (raw_text is None or not ref):
             issues.append(Issue("empty", "읽힌 내용이 없음", page))
         issues.extend(check_blocks(blocks, page))
 

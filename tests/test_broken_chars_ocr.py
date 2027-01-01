@@ -94,3 +94,22 @@ def test_real_rapidocr_restores_korean_from_broken_layer_scan(tmp_path):
     for phrase in ("2026년 10월 산업활동동향", "전산업생산", "2.1%", "소매판매", "설비투자"):
         assert phrase in text, text
     assert not any("\ue000" <= c <= "\uf8ff" for c in text)
+
+
+def test_symbol_only_text_layer_is_not_used_as_inspection_reference():
+    """글꼴이 깨져 글자 층이 기호('·')만으로 꺼내지는 쪽은 기준으로 삼지 않는다.
+
+    그런 층을 기준으로 삼으면 OCR이 한글을 제대로 읽어도 '누락'이 걸려 영영 통과하지 못한다.
+    """
+    from korag.quality import inspect
+    from korag.schema import Block, ParsedDoc
+
+    good = "2026년 10월 산업활동동향 전산업생산은 전월 대비 2.1% 감소했다."
+    recovered = ParsedDoc("x", "ocr", [Block("text", good, page=1)])
+    assert inspect(recovered, raw_text={1: "·" * 120}).ok
+    # 빈 결과는 기호 층이라도 여전히 걸린다
+    empty = ParsedDoc("x", "e", [])
+    assert "empty" in {i.code for i in inspect(empty, raw_text={1: "·" * 120}).issues}
+    # 깨진 글자 코드로 잡히는 층(PUA 등)은 기존 계산 그대로다 — 일부만 읽었으면 누락으로 걸린다
+    partial = ParsedDoc("x", "e", [Block("text", good[:8], page=1)])
+    assert "low_coverage" in {i.code for i in inspect(partial, raw_text={1: "\ue000" * 80}).issues}
