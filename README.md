@@ -68,9 +68,12 @@ pip install "korag[pymupdf]"    # optional: PyMuPDF4LLM, the only AGPL-3.0 engin
 korag doctor                    # see which engines (and OCR engines) are ready
 ```
 
-The default PDF engine (OpenDataLoader PDF) requires Java 11+. Everything in `korag[all]`
-(Apache-2.0 / MIT / BSD) can be used in commercial products; the AGPL-3.0 PyMuPDF4LLM is not part
-of `all` and is installed only with `korag[pymupdf]`. The core depends only on langgraph and
+The default PDF engine (OpenDataLoader PDF) requires Java 11+. `korag[all]` dependencies are mostly
+Apache-2.0 / MIT / BSD, with some MPL-2.0 (`certifi`, `meteorjson`); the AGPL-3.0 PyMuPDF4LLM is not part
+of `all` and is installed only with `korag[pymupdf]`. `korag[ocr]` additionally pulls in
+`opencv-python-headless` (bundles FFmpeg with LGPL notices), `shapely` (bundles GEOS, LGPL-2.1) and
+`tqdm` (MPL-2.0 AND MIT). The package-by-package table read from an actual install is in
+[`docs/ocr-licenses.md`](docs/ocr-licenses.md). The core depends only on langgraph and
 langchain-core, so it is easy to carry into air-gapped networks. Without Java (and without
 PyMuPDF4LLM), korag falls back to pypdfium2 from `korag[pdf]`, which reads digital text pages as
 plain text.
@@ -154,7 +157,9 @@ result = ingest("보도자료.pdf", ocr=False)       # turn it off
   table, or a few broken glyphs on a page that has a table, are not given to OCR (it would flatten
   the table into plain text); the warning stays and `vision=` takes them if given.
 - Measured on real documents only for **scan-only pages** (table below). Recovery of broken-glyph pages
-  is covered by tests on synthetic PDFs, not yet verified on a real document.
+  was checked with a made PDF (text layer resolving to private-use glyphs, Korean scan as the page
+  image) and the real RapidOCR engine (`tests/test_broken_chars_ocr.py`); a real scanned document
+  with a broken font encoding is still unmeasured.
 - The log says which OCR engine fixed how many pages: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`.
 - With no OCR package installed, behaviour is exactly as before: the scan page is flagged (`scan_page`).
 - The Korean recognition model (~13 MB) is downloaded by rapidocr the first time it reads a page,
@@ -418,3 +423,5 @@ pytest
 ## License
 
 Apache-2.0
+
+Dependency license audit: [`docs/ocr-licenses.md`](docs/ocr-licenses.md)
