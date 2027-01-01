@@ -34,7 +34,7 @@ pip install "korag[pymupdf]"  # 선택: PyMuPDF4LLM (유일한 AGPL-3.0, all에�
 korag doctor               # 엔진·OCR 준비 상태 확인 (PDF 기본 엔진은 자바 11+ 필요)
 ```
 
-`korag[all]`의 의존성은 Apache-2.0 / MIT / BSD라 상업 제품에도 쓸 수 있고, AGPL-3.0인 PyMuPDF4LLM은 `korag[pymupdf]`로 따로 설치할 때만 들어옵니다.
+`korag[all]`의 의존성은 Apache-2.0 / MIT / BSD가 중심이고 MPL-2.0(`certifi`·`meteorjson`)이 일부 섞여 있습니다. AGPL-3.0인 PyMuPDF4LLM은 `korag[pymupdf]`로 따로 설치할 때만 들어옵니다. `korag[ocr]`은 여기에 더해 `opencv-python-headless`(FFmpeg LGPL 고지 동봉)·`shapely`(GEOS LGPL-2.1 동봉)·`tqdm`(MPL-2.0 AND MIT)을 끌어옵니다 — 설치된 배포본에서 확인한 패키지별 표는 [`docs/ocr-licenses.md`](docs/ocr-licenses.md)에 있습니다.
 
 ```python
 from korag import ingest
@@ -61,7 +61,7 @@ result = ingest("보도자료.pdf", ocr=False)       # 끄기
 - 검수에 걸린 쪽(그림만 있는 쪽·깨진 글자·누락 등)만 그림으로 떠서 OCR로 읽습니다. 통과한 쪽은 건드리지 않고,
   표 칸만 어긋난 쪽과 표가 있으면서 글자 몇 개만 깨진 쪽은 OCR에 넘기지 않습니다(표가 평문으로 납작해지므로).
   경고는 남고, `vision=`을 주면 비전이 맡습니다.
-- 실문서로 확인한 것은 **그림만 있는 쪽**입니다(아래 표). 깨진 글자 쪽 복구는 만든 PDF로 테스트했고, 실문서로는 아직 확인하지 못했습니다.
+- 실문서로 확인한 것은 **그림만 있는 쪽**입니다(아래 표). 깨진 글자 쪽 복구는 글자 층이 사설 영역으로 풀리는 PDF(화면은 한글 스캔 그림)를 만들어 실제 RapidOCR로 확인했고(`tests/test_broken_chars_ocr.py`), 실제 깨진 글꼴 스캔 문서로는 아직 확인하지 못했습니다.
 - 로그에 어떤 OCR이 몇 쪽을 고쳤는지 남습니다: `OCR(rapidocr): 1쪽 읽어 1쪽 고침`
 - OCR 상자는 상자 사이 틈으로 쪽을 나눠 읽습니다 — 2~3단 카드·계단 배치와 여러 단을 가로지르는 제목·각주를 제자리에 둡니다. 행정안전부 실제 PPTX의 RapidOCR 상자 좌표로 회귀 테스트 12개(`tests/test_ocr_layout.py`)
 - OCR 패키지가 없으면 예전과 똑같이 `scan_page` 경고만 남습니다.
@@ -164,3 +164,5 @@ Java 21 + OpenDataLoader + `korag[ocr]` + Gemini 비전(`vision=`, `describe_ima
 ## 라이선스
 
 Apache-2.0
+
+의존성 라이선스 점검표: [`docs/ocr-licenses.md`](docs/ocr-licenses.md)
